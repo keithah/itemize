@@ -21,6 +21,9 @@ func (o *Orchestrator) handleResult(
 	monarchCategories []*monarch.TransactionCategory,
 	opts Options,
 ) (bool, bool, *OrderReport, error) {
+	if result != nil && result.ConvertedOrder != nil {
+		order = result.ConvertedOrder
+	}
 	now := o.nowTime()
 	report := buildOrderReportAt(order, result, err, categoryNameLookup(monarchCategories), now)
 	report.ReviewThreshold = o.reviewThreshold()
@@ -142,6 +145,7 @@ func (o *Orchestrator) processOrderWithReport(
 			return false, false, &r, fmt.Errorf("load processing record: %w", err)
 		}
 		if record != nil {
+			order = convertFromRecord(order, record)
 			handled, processed, skipped, recReport, reconcileErr := o.reconcileStoredOrder(
 				ctx,
 				order,
@@ -399,10 +403,14 @@ func (o *Orchestrator) Run(ctx context.Context, opts Options) (*Result, error) {
 		}
 		if err != nil {
 			result.ErrorCount++
-			result.Errors = append(result.Errors, fmt.Errorf("order %s (%s, $%.2f): %w",
+			total := fmt.Sprintf("$%.2f", order.GetTotal())
+			if foreign, ok := providers.AsForeignOrder(order); ok {
+				total = foreign.ForeignTotal()
+			}
+			result.Errors = append(result.Errors, fmt.Errorf("order %s (%s, %s): %w",
 				order.GetID(),
 				order.GetDate().Format("2006-01-02"),
-				order.GetTotal(),
+				total,
 				err))
 			continue
 		}

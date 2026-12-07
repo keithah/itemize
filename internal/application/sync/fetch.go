@@ -146,13 +146,12 @@ func (o *Orchestrator) fetchMonarchTransactions(ctx context.Context, opts Option
 
 	// Filter for provider transactions (excluding splits)
 	var providerTransactions []*monarch.Transaction
-	providerName := strings.ToLower(o.provider.DisplayName())
 	for _, tx := range txList.Transactions {
 		// Skip split transactions - only process parent transactions
 		if tx.IsSplitTransaction {
 			continue
 		}
-		if tx.Merchant != nil && strings.Contains(strings.ToLower(tx.Merchant.Name), providerName) {
+		if tx.Merchant != nil && isProviderMerchant(o.provider, tx.Merchant.Name) {
 			providerTransactions = append(providerTransactions, tx)
 		}
 	}
@@ -417,4 +416,13 @@ func (o *Orchestrator) logProviderFetch(fetchType string, request, response any,
 	}); err != nil {
 		o.logger.Warn("Failed to log provider fetch", "fetch_type", fetchType, "error", err)
 	}
+}
+
+// isProviderMerchant reports whether a Monarch merchant name belongs to the
+// provider.
+func isProviderMerchant(provider providers.OrderProvider, name string) bool {
+	if m, ok := provider.(providers.MerchantMatcher); ok {
+		return m.MatchesMerchant(name)
+	}
+	return strings.Contains(strings.ToLower(name), strings.ToLower(provider.DisplayName()))
 }

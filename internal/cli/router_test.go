@@ -119,6 +119,10 @@ func newTestRouter(t *testing.T, override RouterDeps) *Router {
 			t.Fatalf("unexpected RunAmazonImport call")
 			return nil
 		},
+		RunEbaySetup: func(_ context.Context, _ *config.Config, _ EbaySetupOptions) error {
+			t.Fatalf("unexpected RunEbaySetup call")
+			return nil
+		},
 		RunProviderSync: func(_ context.Context, _ *config.Config, _ *slog.Logger, _, _ string, _ SyncFlags, _ io.Reader, _ io.Writer) (*sync.Result, error) {
 			t.Fatalf("unexpected RunProviderSync call")
 			return nil, nil
@@ -202,6 +206,9 @@ func newTestRouter(t *testing.T, override RouterDeps) *Router {
 	}
 	if override.RunAmazonImport != nil {
 		deps.RunAmazonImport = override.RunAmazonImport
+	}
+	if override.RunEbaySetup != nil {
+		deps.RunEbaySetup = override.RunEbaySetup
 	}
 	if override.RunProviderSync != nil {
 		deps.RunProviderSync = override.RunProviderSync
@@ -697,7 +704,7 @@ func TestRouter_Undo(t *testing.T) {
 }
 
 func TestRouter_ProviderSyncAndValidation(t *testing.T) {
-	for _, provider := range []string{"costco", "walmart", "amazon", "target", "homedepot"} {
+	for _, provider := range []string{"costco", "walmart", "amazon", "target", "homedepot", "ebay"} {
 		t.Run("standard sync "+provider, func(t *testing.T) {
 			var gotProvider string
 			var gotFlags SyncFlags

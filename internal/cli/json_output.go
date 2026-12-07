@@ -915,7 +915,7 @@ func buildMultiSyncJSONOutput(
 			totalMatched += tJSON.Summary.Matched
 			totalSplit += tJSON.Summary.Split
 			collectOrderActionItems(tr.Target.Provider, acct, tr.Target.Account, tr.Result.OrderReports, out.ReviewThreshold, &out.ActionRequired)
-			appendResultAuthErrors(tr.Result, tr.Target.Provider, acct, tr.Target.Account, cookieFile, &out.ActionRequired.AuthErrors)
+			appendResultAuthErrors(tr.Result, tr.Target.Provider, acct, tr.Target.Account, providerCookieFile(cfg, tr.Target.Provider), &out.ActionRequired.AuthErrors)
 		}
 
 		out.Targets = append(out.Targets, tJSON)

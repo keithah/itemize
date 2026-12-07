@@ -303,7 +303,7 @@ func runUnmatchedList(repo storage.UnmatchedOrderRepository, args []string, out 
 			dateStr,
 			target,
 			e.OrderID,
-			formatOrderTotal(e.OrderTotal),
+			formatUnmatchedTotal(e.OrderTotal),
 			e.AttemptCount,
 			detail,
 		)

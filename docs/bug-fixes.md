@@ -12,6 +12,70 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-07: Merchants such as "Dothebay More" were taken for eBay
+
+**Description:**
+A Monarch transaction belonged to a provider when its merchant name contained the provider's name. "Dothebay More" contains "ebay", so its charges were candidates for eBay orders of the same amount. A live scan of one account found 5 such charges.
+
+**Test Case:**
+- `TestIsProviderMerchant` (`internal/application/sync/fetch_test.go`)
+- `TestMatchesMerchant` (`internal/adapters/providers/ebay/provider_test.go`)
+
+**Root Cause:**
+`fetchMonarchTransactions` used `strings.Contains` on the lowercased merchant name for every provider.
+
+**Fix Applied:**
+Providers can implement the new `providers.MerchantMatcher`. eBay matches "eBay" as a whole word. Other providers keep the substring match.
+
+**Verification:**
+- The tests failed to build before the change and pass after it. `go test ./... -race` passes.
+
+**Commit:** see git history
+
+---
+
+### 2026-12-07: A US-dollar eBay order could take a foreign eBay order's charge
+
+**Description:**
+US-dollar eBay orders were matched by amount and date only. A foreign order claims its charge by the order number in the bank description, but only when it is processed earlier in the same run. With `-order-id`, with `-max`, or when the foreign order was just outside the eBay lookback window while its charge was inside the wider Monarch window, a US-dollar order for the same amount could take that charge. Its items were split onto the wrong charge, and the foreign order stayed unmatched. The same gap let two same-amount US-dollar orders a few days apart swap charges, and let a charge released by a review skip go to another order.
+
+**Test Case:**
+- `TestSimpleHandler_NumberedOrder_KeepsToItsOwnCharge`, `TestSimpleHandler_UnnumberedOrder_IgnoresNumbersInDescriptions` (`internal/application/sync/handlers/simple_test.go`)
+- `TestWithoutOtherOrderNumbers` (`internal/domain/matcher/reference_test.go`)
+- `TestOrderNumberPattern` (`internal/adapters/providers/ebay/order_test.go`)
+
+**Root Cause:**
+`SimpleHandler.ProcessOrder` called `FindMatch` on every transaction and ignored the order numbers that eBay puts in bank descriptions.
+
+**Fix Applied:**
+Orders that implement the new `providers.NumberedOrder` (eBay) first look for a charge with their own number, then match by amount and date among charges that hold no other order's number (`matcher.WithoutOtherOrderNumbers`). Other providers are unchanged.
+
+**Verification:**
+- The handler test failed with `other` matched instead of `own`/`plain`, and with another order's charge taken. It passes with the fix. `go test ./... -race` passes.
+
+**Commit:** see git history
+
+---
+
+### 2026-12-07: `sync -json` sign-in hints used Amazon's cookie file for every provider
+
+**Description:**
+When a provider's run finished with an auth error, `itemize sync -json` built that provider's `action_required.auth_errors[].fix` from `providers.amazon.cookie_file`. With a custom Amazon cookie file, the eBay hint would have been `itemize ebay setup -cookie-file "<Amazon's file>"`, which overwrites Amazon's cookies. Home Depot's hint referred to a configured cookie file that was not set.
+
+**Test Case:**
+- `TestEbayFixUsesOwnCookieFile` (`internal/cli/ebay_test.go`)
+
+**Root Cause:**
+`buildMultiSyncJSONOutput` passed one Amazon cookie path to `appendResultAuthErrors` for all targets.
+
+**Fix Applied:**
+It now passes `providerCookieFile(cfg, provider)`, as the target-level error already did.
+
+**Verification:**
+- The test fails with Amazon's path in the eBay hint when the old argument is restored, and passes with the fix.
+
+---
+
 ### 2026-12-06: Stale-job cleanup released a provider lock its worker still held
 
 **Description:**

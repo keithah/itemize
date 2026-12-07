@@ -4,7 +4,7 @@
 
 ## User guides
 
-- **[Retailer Setup](providers.md)** — Connecting Amazon, Target, Costco, and Walmart accounts, multi-account flags, and credential storage paths.
+- **[Retailer Setup](providers.md)** — Connecting Amazon, Target, Costco, Walmart, Home Depot, and eBay accounts, multi-account flags, and credential storage paths.
 - **[Configuration & CLI Reference](configuration.md)** — `config.yaml` options, categorization rules, LLM backend selection, CLI flags, environment variables, household transaction owners (`itemize owners`), local API server (`itemize serve`), and telemetry details.
 - **[Categorization Feedback & Cache](categorization-feedback.md)** — Managing the SQLite category cache (`itemize cache`), reviewing splits inline (`-interactive` / `-review-low`), and learning manual Monarch edits (`itemize learn`).
 - **[Troubleshooting](troubleshooting.md)** — Running `itemize doctor`, diagnosing unmatched transactions, handling expired sessions, cron working-directory setup, and database recovery.

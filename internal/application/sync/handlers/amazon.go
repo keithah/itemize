@@ -115,6 +115,11 @@ type ProcessResult struct {
 	MatchDiagnosticsJSON   string
 	ReconciledTransactions []*monarch.Transaction
 
+	// ConvertedOrder is set when the order was paid in a foreign currency. It
+	// has the amounts that the bank charged and replaces the order in records
+	// and reports.
+	ConvertedOrder providers.Order
+
 	// Review is set when the order went through interactive review.
 	Review *ReviewOutcome
 	// SkippedReviews holds review outcomes from skipped sub-charges (e.g. an

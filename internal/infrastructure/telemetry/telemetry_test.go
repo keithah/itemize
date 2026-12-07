@@ -518,3 +518,17 @@ func TestScrubEvent_RedactsHomeDepotOrderIDs(t *testing.T) {
 		assert.Contains(t, got, "not found")
 	}
 }
+
+func TestScrubEvent_RedactsEbayOrderIDs(t *testing.T) {
+	for _, id := range []string{"00-00000-00001", "110000000001-2000000000001"} {
+		event := &sentry.Event{Exception: []sentry.Exception{{Value: `cannot use ebay order "` + id + `": the order was canceled`}}}
+		got := scrubEvent(event, nil).Exception[0].Value
+		assert.NotContains(t, got, id)
+		assert.Contains(t, got, "the order was canceled")
+	}
+}
+
+func TestClassifyErrorKindForProvider_Ebay(t *testing.T) {
+	assert.Equal(t, "provider_auth", ClassifyErrorKindForProvider(errors.New("ebay sign-in expired; run `itemize ebay setup` to sign in again"), "ebay"))
+	assert.Equal(t, "unexpected", ClassifyErrorKindForProvider(errors.New("ebay daily page limit reached; try again tomorrow"), "ebay"))
+}

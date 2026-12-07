@@ -249,6 +249,8 @@ func checkConcreteProvider(
 		return checkTargetDoctor(ctx, target, offline, baseLogger)
 	case targets.ProviderHomeDepot:
 		return checkHomeDepotDoctor(ctx, cfg, offline, baseLogger)
+	case targets.ProviderEbay:
+		return checkEbayDoctor(ctx, cfg, offline, baseLogger)
 	default:
 		return doctor.ProviderOutcome{
 			Status: doctor.StatusFail,
@@ -383,6 +385,29 @@ func checkHomeDepotDoctor(ctx context.Context, cfg *config.Config, offline bool,
 	return doctor.ProviderOutcome{Status: doctor.StatusOK, Detail: "valid"}
 }
 
+func checkEbayDoctor(ctx context.Context, cfg *config.Config, offline bool, baseLogger *slog.Logger) doctor.ProviderOutcome {
+	cookieFile := strings.TrimSpace(cfg.Providers.Ebay.CookieFile)
+	fix := targets.FixCommand(targets.ProviderEbay, "", cookieFile)
+	ok, detail := HasEbayCredentials(cfg)
+	if !ok {
+		return doctor.ProviderOutcome{Status: doctor.StatusFail, Detail: detail, Fix: fix}
+	}
+	if offline {
+		return doctor.ProviderOutcome{
+			Status: doctor.StatusOK,
+			Detail: fmt.Sprintf("cookies file present (%s, offline)", detail),
+		}
+	}
+	provider, err := NewEbayProviderWithLogger(cfg, baseLogger)
+	if err != nil {
+		return doctor.ProviderOutcome{Status: doctor.StatusFail, Detail: cleanProviderError(targets.ProviderEbay, err), Fix: fix}
+	}
+	if err := provider.HealthCheck(ctx); err != nil {
+		return doctor.ProviderOutcome{Status: doctor.StatusFail, Detail: cleanProviderError(targets.ProviderEbay, err), Fix: fix}
+	}
+	return doctor.ProviderOutcome{Status: doctor.StatusOK, Detail: "valid"}
+}
+
 func checkAmazonDoctor(ctx context.Context, cfg *config.Config, target targets.Target, offline bool, baseLogger *slog.Logger) doctor.ProviderOutcome {
 	ok, detail := HasAmazonCredentials(cfg, target.Account)
 	if !ok {
@@ -495,6 +520,12 @@ func cleanProviderError(provider string, err error) string {
 			msg = msg[:idx]
 		}
 		msg = strings.TrimPrefix(msg, "amazon auth check failed: ")
+	}
+	// Likewise for eBay, whose errors name the command in the Fix line.
+	if provider == targets.ProviderEbay {
+		msg, _, _ = strings.Cut(msg, "; run `itemize ebay setup`")
+		msg = strings.TrimPrefix(msg, "ebay health check failed: ")
+		msg = strings.TrimPrefix(msg, "failed to create eBay client: ")
 	}
 	msg = strings.TrimPrefix(msg, "health check failed: ")
 	msg = strings.TrimPrefix(msg, "walmart health check failed: ")
@@ -720,7 +751,7 @@ func formatDiscoveredLocalServersHint(servers []localprobe.Server) string {
 		if !srv.Reachable {
 			continue
 		}
-		baseURLFlag := " OPENAI_BASE_URL=" + posixShellQuote(sanitizeHintText(srv.BaseURL))
+		baseURLFlag := " OPENAI_BASE_URL=" + targets.ShellQuote(sanitizeHintText(srv.BaseURL))
 		if len(srv.Models) > 0 {
 			displayModels := formatTerminalSafeList(srv.Models)
 			recommended := suggestedDiscoveryModel(srv)
@@ -733,7 +764,7 @@ func formatDiscoveredLocalServersHint(servers []localprobe.Server) string {
 			}
 			hints = append(hints, fmt.Sprintf(
 				"detected local %s (%s) — set CATEGORIZER_PROVIDER=%s%s OPENAI_MODEL=%s",
-				srv.Name, strings.Join(displayModels, ", "), srv.Kind, baseURLFlag, posixShellQuote(recommended),
+				srv.Name, strings.Join(displayModels, ", "), srv.Kind, baseURLFlag, targets.ShellQuote(recommended),
 			))
 			continue
 		}
@@ -794,33 +825,6 @@ func sanitizeHintText(s string) string {
 		}
 		return r
 	}, s)
-}
-
-func isSafeUnquotedShellToken(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-		if isAlphaNum {
-			continue
-		}
-		switch c {
-		case '.', '_', '-', ':', '/', '@', '+':
-			continue
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func posixShellQuote(s string) string {
-	if isSafeUnquotedShellToken(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func colorIfNonZero(st outputStyler, color string, count int, text string) string {

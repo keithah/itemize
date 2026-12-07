@@ -270,17 +270,13 @@ func RunMultiSyncWithDeps(
 		cookieFile = cfg.Providers.Amazon.CookieFile
 	}
 	multiOpts := sync.MultiRunOptions{
-		DryRun:     flags.DryRun,
-		Force:      flags.Force,
-		Verbose:    flags.Verbose,
-		FailFast:   flags.FailFast,
-		CookieFile: cookieFile,
-		HomeDepotCookieFile: func() string {
-			if cfg == nil {
-				return ""
-			}
-			return cfg.Providers.HomeDepot.CookieFile
-		}(),
+		DryRun:              flags.DryRun,
+		Force:               flags.Force,
+		Verbose:             flags.Verbose,
+		FailFast:            flags.FailFast,
+		CookieFile:          cookieFile,
+		HomeDepotCookieFile: providerCookieFile(cfg, targets.ProviderHomeDepot),
+		EbayCookieFile:      providerCookieFile(cfg, targets.ProviderEbay),
 	}
 	if !flags.JSON {
 		multiOpts.OnPreflight = func(pf sync.PreflightSummary) {
@@ -350,6 +346,8 @@ func createProviderForTarget(ctx context.Context, cfg *config.Config, rootLogger
 		return NewWalmartProviderWithLogger(cfg, rootLogger)
 	case targets.ProviderHomeDepot:
 		return NewHomeDepotProviderWithLogger(cfg, rootLogger)
+	case targets.ProviderEbay:
+		return NewEbayProviderWithLogger(cfg, rootLogger)
 	case targets.ProviderAmazon:
 		return NewAmazonProviderExact(cfg, rootLogger, target.Account)
 	case targets.ProviderTarget:

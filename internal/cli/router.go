@@ -52,6 +52,7 @@ type RouterDeps struct {
 	RunAmazonSetup      func(cfg *config.Config, opts AmazonImportOptions) error
 	RunAmazonReturns    func(ctx context.Context, cfg *config.Config, logger *slog.Logger, account string, out io.Writer) error
 	RunAmazonImport     func(cfg *config.Config, opts AmazonImportOptions) error
+	RunEbaySetup        func(ctx context.Context, cfg *config.Config, opts EbaySetupOptions) error
 	RunProviderSync     func(ctx context.Context, cfg *config.Config, logger *slog.Logger, providerName, account string, flags SyncFlags, in io.Reader, out io.Writer) (*sync.Result, error)
 }
 
@@ -140,6 +141,9 @@ func NewRouter(deps RouterDeps) *Router {
 	}
 	if deps.RunAmazonImport == nil {
 		deps.RunAmazonImport = defaults.RunAmazonImport
+	}
+	if deps.RunEbaySetup == nil {
+		deps.RunEbaySetup = defaults.RunEbaySetup
 	}
 	if deps.RunProviderSync == nil {
 		deps.RunProviderSync = defaults.RunProviderSync
@@ -446,7 +450,7 @@ func (r *Router) Run(ctx context.Context, args []string, stdin io.Reader, stdout
 			return code
 		}
 		return ExitCodeOK
-	case "costco", "walmart", "amazon", "target", "homedepot":
+	case "costco", "walmart", "amazon", "target", "homedepot", "ebay":
 		return r.runProvider(ctx, command, rest, stdin, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stdout, "Unknown provider: %s\n", command)
@@ -550,6 +554,9 @@ func (r *Router) captureMultiSyncTelemetry(cfg *config.Config, flags MultiSyncFl
 }
 
 func (r *Router) runProvider(ctx context.Context, providerName string, rest []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if providerName == "ebay" && len(rest) > 0 && rest[0] == "setup" {
+		return r.runEbaySetup(ctx, rest[1:], stdout, stderr)
+	}
 	amazonSetup := providerName == "amazon" && len(rest) > 0 && rest[0] == "setup"
 	amazonReturns := providerName == "amazon" && len(rest) > 0 && rest[0] == "returns"
 	targetSubcommand := ""
@@ -608,10 +615,15 @@ func (r *Router) runProvider(ctx context.Context, providerName string, rest []st
 	}
 
 	cfg := r.deps.LoadConfig()
-	if flags.CookieFile != "" && providerName == "homedepot" {
-		cfg.Providers.HomeDepot.CookieFile = flags.CookieFile
-	} else if flags.CookieFile != "" {
-		cfg.Providers.Amazon.CookieFile = flags.CookieFile
+	if flags.CookieFile != "" {
+		switch providerName {
+		case "homedepot":
+			cfg.Providers.HomeDepot.CookieFile = flags.CookieFile
+		case "ebay":
+			cfg.Providers.Ebay.CookieFile = flags.CookieFile
+		default:
+			cfg.Providers.Amazon.CookieFile = flags.CookieFile
+		}
 	}
 	rootLogger, cleanup := r.deps.NewLogger(cfg, flags.Verbose)
 	defer cleanup()
@@ -874,7 +886,7 @@ func learnTelemetryTags(flags LearnFlags) map[string]string {
 		"json":          fmt.Sprintf("%t", flags.JSON),
 	}
 	switch p := strings.ToLower(strings.TrimSpace(flags.Provider)); p {
-	case "walmart", "costco", "amazon", "target", "homedepot":
+	case "walmart", "costco", "amazon", "target", "homedepot", "ebay":
 		tags["provider"] = p
 	}
 	return tags
@@ -914,6 +926,7 @@ func defaultRouterDeps() RouterDeps {
 		RunAmazonSetup:      RunAmazonSetup,
 		RunAmazonReturns:    defaultRunAmazonReturns,
 		RunAmazonImport:     RunAmazonBrowserProfileImport,
+		RunEbaySetup:        RunEbaySetup,
 		RunProviderSync:     defaultRunProviderSync,
 	}
 }
@@ -1105,6 +1118,8 @@ func defaultRunProviderSync(
 		provider, err = NewTargetProviderWithContext(ctx, cfg, rootLogger, account)
 	case "homedepot":
 		provider, err = NewHomeDepotProviderWithLogger(cfg, rootLogger)
+	case "ebay":
+		provider, err = NewEbayProviderWithLogger(cfg, rootLogger)
 	default:
 		return nil, &stagedError{stage: "provider_create", err: fmt.Errorf("unknown provider: %s", providerName)}
 	}

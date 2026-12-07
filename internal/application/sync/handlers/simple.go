@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/eshaffer321/itemize/internal/adapters/providers"
@@ -55,10 +56,13 @@ func (h *SimpleHandler) ProcessOrder(
 	monarchCategories []*monarch.TransactionCategory,
 	dryRun bool,
 ) (*ProcessResult, error) {
+	if foreign, ok := providers.AsForeignOrder(order); ok {
+		return h.processForeignOrder(ctx, foreign, monarchTxns, usedTxnIDs, catCategories, monarchCategories, dryRun)
+	}
 	result := &ProcessResult{}
 
 	// Step 1: Match transaction using order total
-	matchResult, err := h.matcher.FindMatch(order, monarchTxns, usedTxnIDs)
+	monarchTxns, matchResult, err := h.matchOrder(order, monarchTxns, usedTxnIDs)
 	if err != nil {
 		return nil, fmt.Errorf("matching error: %w", err)
 	}
@@ -97,7 +101,103 @@ func (h *SimpleHandler) ProcessOrder(
 		"amount", math.Abs(transaction.Amount),
 		"date_diff_days", matchResult.DateDiff,
 	)
+	return h.applyMatch(ctx, order, transaction, usedTxnIDs, catCategories, monarchCategories, dryRun, result)
+}
 
+// matchOrder finds the order's charge by amount and date. A numbered order
+// takes the charge with its own number first, and never sees charges with
+// another order's number, even when that order was not fetched in this run.
+// It returns the transactions that the order may match.
+func (h *SimpleHandler) matchOrder(
+	order providers.Order,
+	monarchTxns []*monarch.Transaction,
+	usedTxnIDs map[string]bool,
+) ([]*monarch.Transaction, *matcher.MatchResult, error) {
+	numbered, ok := order.(providers.NumberedOrder)
+	if !ok {
+		match, err := h.matcher.FindMatch(order, monarchTxns, usedTxnIDs)
+		return monarchTxns, match, err
+	}
+	own := matcher.FindByOrderNumber(order.GetID(), monarchTxns, usedTxnIDs)
+	if match, err := h.matcher.FindMatch(order, own, usedTxnIDs); err != nil || match != nil {
+		return monarchTxns, match, err
+	}
+	eligible := matcher.WithoutOtherOrderNumbers(order.GetID(), numbered.OrderNumberPattern(), monarchTxns)
+	match, err := h.matcher.FindMatch(order, eligible, usedTxnIDs)
+	return eligible, match, err
+}
+
+// Skip reasons of foreign orders. The amount paid follows them.
+const (
+	SkipReasonNoForeignCharge       = "no transaction has this foreign order's number"
+	SkipReasonSeveralForeignCharges = "several transactions have this foreign order's number"
+	SkipReasonTinyForeignCharge     = "the charge for this foreign order is less than a cent per item"
+)
+
+// processForeignOrder matches the order by its number in the bank description,
+// because the amount charged depends on the bank's exchange rate. It then
+// converts the order to the amount charged.
+func (h *SimpleHandler) processForeignOrder(
+	ctx context.Context,
+	order providers.ForeignOrder,
+	monarchTxns []*monarch.Transaction,
+	usedTxnIDs map[string]bool,
+	catCategories []categorizer.Category,
+	monarchCategories []*monarch.TransactionCategory,
+	dryRun bool,
+) (*ProcessResult, error) {
+	skip := func(reason string) (*ProcessResult, error) {
+		h.logWarn("Foreign order not matched", "order_id", order.GetID(), "paid", order.ForeignTotal(), "reason", reason)
+		return &ProcessResult{Skipped: true, SkipReason: reason}, nil
+	}
+	found := matcher.FindByOrderNumber(order.GetID(), monarchTxns, usedTxnIDs)
+	// Even if this order has to wait, no other order may take its charges.
+	for _, tx := range found {
+		usedTxnIDs[tx.ID] = true
+	}
+	// The bank can still change the amount of a pending foreign charge.
+	if slices.ContainsFunc(found, func(tx *monarch.Transaction) bool { return tx.Pending }) {
+		return skip("payment pending")
+	}
+	switch len(found) {
+	case 0:
+		return skip(fmt.Sprintf("%s (paid %s)", SkipReasonNoForeignCharge, order.ForeignTotal()))
+	case 1:
+	default:
+		return skip(fmt.Sprintf("%s (paid %s)", SkipReasonSeveralForeignCharges, order.ForeignTotal()))
+	}
+
+	transaction := found[0]
+	// Some items would get no share of the charge, and their category a split of
+	// zero.
+	if !transaction.HasSplits && math.Round(math.Abs(transaction.Amount)*100) < float64(len(order.GetItems())) {
+		return skip(fmt.Sprintf("%s (paid %s)", SkipReasonTinyForeignCharge, order.ForeignTotal()))
+	}
+	h.logDebug("Matched foreign order by its number",
+		"order_id", order.GetID(),
+		"transaction_id", transaction.ID,
+		"paid", order.ForeignTotal(),
+		"amount", math.Abs(transaction.Amount),
+	)
+	converted := order.WithCharge(math.Abs(transaction.Amount))
+	result, err := h.applyMatch(ctx, converted, transaction, usedTxnIDs, catCategories, monarchCategories, dryRun, &ProcessResult{})
+	if result != nil {
+		result.ConvertedOrder = converted
+	}
+	return result, err
+}
+
+// applyMatch categorizes the order and updates its transaction.
+func (h *SimpleHandler) applyMatch(
+	ctx context.Context,
+	order providers.Order,
+	transaction *monarch.Transaction,
+	usedTxnIDs map[string]bool,
+	catCategories []categorizer.Category,
+	monarchCategories []*monarch.TransactionCategory,
+	dryRun bool,
+	result *ProcessResult,
+) (*ProcessResult, error) {
 	// Step 2: Check if transaction already has splits
 	if transaction.HasSplits {
 		h.logDebug("Transaction already has splits", "transaction_id", transaction.ID)

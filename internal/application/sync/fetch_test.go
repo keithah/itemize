@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"regexp"
 	"testing"
 
 	"github.com/eshaffer321/itemize/internal/adapters/clients"
@@ -264,4 +265,23 @@ func TestOrchestrator_FetchMonarchTransactions_AttributesMonarchAuthAndNetworkEr
 		assert.Contains(t, fetchErr.Error(), "failed to fetch Monarch transactions")
 		assert.False(t, isProviderAuthFailure(fetchErr))
 	})
+}
+
+// wordMerchantProvider matches its merchant as a whole word, as eBay does.
+type wordMerchantProvider struct{ MockProvider }
+
+func (p *wordMerchantProvider) MatchesMerchant(name string) bool {
+	return regexp.MustCompile(`(?i)\bebay\b`).MatchString(name)
+}
+
+func TestIsProviderMerchant(t *testing.T) {
+	plain := new(MockProvider)
+	plain.On("DisplayName").Return("Costco").Maybe()
+	assert.True(t, isProviderMerchant(plain, "COSTCO WHSE #123"))
+	assert.False(t, isProviderMerchant(plain, "Target"))
+
+	word := &wordMerchantProvider{}
+	for name, want := range map[string]bool{"eBay": true, "Ebay": true, "Offer:eBay": true, "eBay O*12-34567-89012": true, "Dothebay More": false} {
+		assert.Equal(t, want, isProviderMerchant(word, name), name)
+	}
 }

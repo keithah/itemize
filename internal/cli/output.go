@@ -386,6 +386,15 @@ func formatOrderTotal(amount float64) string {
 	return fmt.Sprintf("$%.2f", amount)
 }
 
+// formatUnmatchedTotal is formatOrderTotal for orders whose charge may still be
+// unknown because they were paid in a foreign currency.
+func formatUnmatchedTotal(amount float64) string {
+	if amount == 0 {
+		return "unknown"
+	}
+	return formatOrderTotal(amount)
+}
+
 func formatSignedAmount(amount float64) string {
 	if amount < 0 {
 		return fmt.Sprintf("-$%.2f", -amount)
@@ -741,7 +750,7 @@ func FprintStaleUnmatchedSummary(
 			m.ageDays,
 			disp,
 			e.OrderID,
-			formatOrderTotal(e.OrderTotal),
+			formatUnmatchedTotal(e.OrderTotal),
 			e.AttemptCount,
 			pluralize(e.AttemptCount, "attempt", "attempts"),
 		)

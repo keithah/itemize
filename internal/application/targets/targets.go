@@ -28,6 +28,8 @@ const (
 	ProviderTarget  = "target"
 	// ProviderHomeDepot is the Home Depot provider (single login, cookie replay).
 	ProviderHomeDepot = "homedepot"
+	// ProviderEbay is the eBay provider (single login, cookie replay).
+	ProviderEbay = "ebay"
 
 	CoreStorage     = "storage"
 	CoreMonarch     = "monarch"
@@ -43,6 +45,7 @@ var AllProviders = []string{
 	ProviderAmazon,
 	ProviderTarget,
 	ProviderHomeDepot,
+	ProviderEbay,
 }
 
 // AllCoreChecks defines the deterministic display order for core doctor checks.
@@ -121,6 +124,8 @@ type Discovery struct {
 	TargetAccountHas func(account string) (bool, string)
 	HasHomeDepot     bool
 	HomeDepotDetail  string
+	HasEbay          bool
+	EbayDetail       string
 }
 
 // Target represents one concrete provider (and optional account) to check or sync.
@@ -336,6 +341,27 @@ func Resolve(
 				Explicit:           explicitProvider,
 				Configured:         disc.HasHomeDepot,
 				UnconfiguredDetail: detailIfFalse(disc.HasHomeDepot, detail),
+			})
+
+		case ProviderEbay:
+			detail := defaultDetail(disc.EbayDetail, "~/.ebay-api/cookies.json not found")
+			if !disc.HasEbay && !explicitProvider {
+				skipped = append(skipped, SkippedTarget{
+					Provider:    provider,
+					DisplayName: ProviderTitle(provider),
+					Reason:      SkipNotConfigured,
+					Detail:      detail,
+				})
+				continue
+			}
+			runnable = append(runnable, Target{
+				Provider:           provider,
+				DisplayName:        ProviderTitle(provider),
+				LookbackDays:       lookbackDays,
+				MaxOrders:          maxOrders,
+				Explicit:           explicitProvider,
+				Configured:         disc.HasEbay,
+				UnconfiguredDetail: detailIfFalse(disc.HasEbay, detail),
 			})
 
 		case ProviderAmazon:
@@ -586,6 +612,8 @@ func isProviderEnabled(cfg *config.Config, provider string) bool {
 		return cfg.Providers.Target.IsEnabled()
 	case ProviderHomeDepot:
 		return cfg.Providers.HomeDepot.IsEnabled()
+	case ProviderEbay:
+		return cfg.Providers.Ebay.IsEnabled()
 	default:
 		return false
 	}
@@ -609,6 +637,9 @@ func resolveLimits(cfg *config.Config, provider string, daysOverride, maxOverrid
 	case ProviderHomeDepot:
 		days = cfg.Providers.HomeDepot.LookbackDays
 		maxOrders = cfg.Providers.HomeDepot.MaxOrders
+	case ProviderEbay:
+		days = cfg.Providers.Ebay.LookbackDays
+		maxOrders = cfg.Providers.Ebay.MaxOrders
 	}
 	if days <= 0 {
 		days = DefaultLookbackDays
@@ -635,6 +666,8 @@ func ProviderTitle(provider string) string {
 		return "Target"
 	case ProviderHomeDepot:
 		return "Home Depot"
+	case ProviderEbay:
+		return "eBay"
 	default:
 		return provider
 	}
@@ -689,9 +722,43 @@ func FixCommand(provider, account, cookieFile string) string {
 			return "re-export Home Depot browser cookies to the configured cookie_file (see docs/homedepot-specifics.md)"
 		}
 		return "export Home Depot browser cookies to ~/.homedepot-api/cookies.json (see docs/homedepot-specifics.md)"
+	case ProviderEbay:
+		if cookieFile != "" {
+			return "itemize ebay setup -cookie-file " + ShellQuote(cookieFile)
+		}
+		return "itemize ebay setup"
 	default:
 		return ""
 	}
+}
+
+func isSafeUnquotedShellToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if isAlphaNum {
+			continue
+		}
+		switch c {
+		case '.', '_', '-', ':', '/', '@', '+':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// ShellQuote returns s as one word for a POSIX shell, so that a printed command
+// can be copied as is.
+func ShellQuote(s string) string {
+	if isSafeUnquotedShellToken(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func isProvider(name string) bool {
