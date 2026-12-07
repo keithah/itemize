@@ -13,7 +13,7 @@ None of the supported retailers offer a public personal-finance OAuth API, so `i
 | [Costco](#costco) | `~/.costco/config.json` + `~/.costco/tokens.json` | No | Warehouse in-store receipts (incl. fuel and instant rebates) + online orders | Single receipt/order match; no refund sync |
 | [Walmart](#walmart) | `~/.walmart-api/cookies.json` | No | Online, pickup/delivery (incl. driver tips), and linked in-store purchases | Consolidates multi-delivery charges; matches inline and standalone refunds |
 | [Home Depot](#home-depot) | `~/.homedepot-api/cookies.json` | No | Online orders + in-store receipts | Single order/receipt match; no refund sync |
-| [eBay](#ebay) | `~/.ebay-api/cookies.json` | No | Online purchases in US dollars | Single order match; skips refunded and partly refunded orders |
+| [eBay](#ebay) | `~/.ebay-api/cookies.json` | No | Online purchases | Single order match; skips refunded and partly refunded orders |
 
 ---
 

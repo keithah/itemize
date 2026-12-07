@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,7 +91,7 @@ func TestItemPricesAddUpToSubtotal(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := ebaygo.OrderDetail{ItemsSubtotal: tt.subtotal, Discount: tt.discount, Shipping: tt.shipping}
+			d := ebaygo.OrderDetail{Currency: "USD", ItemsSubtotal: tt.subtotal, Discount: tt.discount, Shipping: tt.shipping}
 			for _, total := range tt.lines {
 				d.Items = append(d.Items, ebaygo.LineItem{Quantity: 1, LineTotal: total})
 			}
@@ -171,6 +172,11 @@ func TestRandomOrdersSplitCleanly(t *testing.T) {
 		}
 		checked++
 		order := &Order{detail: d}
+		if rng.IntN(2) == 0 {
+			d.Currency = "EUR"
+			charge := max(d.Charged()*(0.5+rng.Float64()), fromCents(int64(len(d.Items))))
+			order = (&Order{detail: d}).WithCharge(fromCents(toCents(charge))).(*Order)
+		}
 
 		var prices int64
 		for _, item := range order.GetItems() {
@@ -246,4 +252,40 @@ func TestFreeItemsDoNotMakeZeroSplits(t *testing.T) {
 			assert.Equal(t, -toCents(order.GetTotal()), sum)
 		})
 	}
+}
+
+func TestForeignOrder(t *testing.T) {
+	d := discountedOrder()
+	d.Currency = "CAD"
+	foreign, ok := providers.AsForeignOrder(&Order{detail: d})
+	require.True(t, ok)
+	assert.Equal(t, "103.92 CAD", foreign.ForeignTotal())
+
+	// Canadian amounts must not pass for dollars before the charge is known.
+	assert.Zero(t, foreign.GetTotal())
+	assert.Zero(t, foreign.GetSubtotal())
+	assert.Zero(t, foreign.GetTax())
+	assert.Zero(t, foreign.GetFees())
+	for _, item := range foreign.GetItems() {
+		assert.Zero(t, item.GetPrice())
+		assert.Zero(t, item.GetUnitPrice())
+	}
+
+	// 75.00 / 103.92 = 0.7217 US dollars per Canadian dollar.
+	order := foreign.WithCharge(75)
+	_, ok = providers.AsForeignOrder(order)
+	assert.False(t, ok, "a converted order needs no conversion")
+	assert.Equal(t, 75.00, order.GetTotal())
+	assert.Equal(t, 4.64, order.GetTax())
+	assert.Equal(t, 5.41, order.GetFees())
+	assert.Equal(t, 64.95, order.GetSubtotal())
+	items := order.GetItems()
+	require.Len(t, items, 2)
+	assert.Equal(t, 38.98, items[0].GetPrice())
+	assert.Equal(t, 25.97, items[1].GetPrice())
+	assert.True(t, strings.HasSuffix(providers.OrderReference(order), "orderId=00-00000-00001 (paid 103.92 CAD)"))
+	assert.Zero(t, foreign.GetTotal(), "conversion does not change the original")
+
+	_, ok = providers.AsForeignOrder(&Order{detail: discountedOrder()})
+	assert.False(t, ok)
 }

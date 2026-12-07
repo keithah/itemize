@@ -2,6 +2,7 @@ package ebay
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"net/url"
 	"slices"
@@ -15,6 +16,26 @@ import (
 // Order wraps an ebay-go OrderDetail to implement providers.Order.
 type Order struct {
 	detail ebaygo.OrderDetail
+	// charge is what the bank charged, in cents, for an order in a foreign
+	// currency. It is 0 until WithCharge.
+	charge int64
+}
+
+func (o *Order) isForeign() bool { return o.detail.Currency != "USD" }
+
+// ForeignTotal implements providers.ForeignOrder.
+func (o *Order) ForeignTotal() string {
+	if !o.isForeign() || o.charge != 0 {
+		return ""
+	}
+	return o.paid()
+}
+
+func (o *Order) paid() string { return fmt.Sprintf("%.2f %s", o.detail.Charged(), o.detail.Currency) }
+
+// WithCharge implements providers.ForeignOrder.
+func (o *Order) WithCharge(charge float64) providers.Order {
+	return &Order{detail: o.detail, charge: toCents(charge)}
 }
 
 // GetID returns the eBay order number.
@@ -28,7 +49,14 @@ func (o *Order) GetDate() time.Time {
 }
 
 // GetTotal returns the amount originally charged.
-func (o *Order) GetTotal() float64 { return o.detail.Charged() }
+func (o *Order) GetTotal() float64 { return fromCents(o.totalCents()) }
+
+func (o *Order) totalCents() int64 {
+	if o.isForeign() {
+		return o.charge
+	}
+	return max(toCents(o.detail.Charged()), 0)
+}
 
 // GetSubtotal returns the price of the items after discounts, as divided by
 // amounts. It equals the sum of the item prices.
@@ -63,10 +91,19 @@ func (o *Order) amounts() (items, shipping, tax int64) {
 	// least as many cents as there are items, always leaves something there.
 	n := int64(len(o.detail.Items))
 	items = toCents(o.detail.ItemsSubtotal) - toCents(o.detail.Discount)
-	if items < n*max(n, 10) {
-		return max(toCents(o.detail.Charged()), 0), 0, 0
+	shipping, tax = toCents(o.detail.Shipping), toCents(o.detail.Tax)
+	total := o.totalCents()
+	if paid := o.detail.Charged(); o.isForeign() && paid > 0 {
+		// Shipping and tax keep their share of the charge. The items take the
+		// rest, so that the parts add up to it.
+		shipping = int64(math.Round(float64(total) * o.detail.Shipping / paid))
+		tax = int64(math.Round(float64(total) * o.detail.Tax / paid))
+		items = total - shipping - tax
 	}
-	return items, toCents(o.detail.Shipping), toCents(o.detail.Tax)
+	if items < n*max(n, 10) {
+		return total, 0, 0
+	}
+	return items, shipping, tax
 }
 
 // GetItems returns the items with GetSubtotal spread over them in proportion
@@ -134,7 +171,11 @@ func (o *Order) GetOrderReference() string {
 	if o == nil || o.detail.ID == "" {
 		return ""
 	}
-	return "Order #" + o.detail.ID + " https://order.ebay.com/ord/show?orderId=" + url.QueryEscape(o.detail.ID)
+	ref := "Order #" + o.detail.ID + " https://order.ebay.com/ord/show?orderId=" + url.QueryEscape(o.detail.ID)
+	if o.isForeign() {
+		ref += " (paid " + o.paid() + ")"
+	}
+	return ref
 }
 
 // OrderItem is one purchased listing at its price after discounts.
@@ -167,7 +208,7 @@ func toCents(v float64) int64   { return int64(math.Round(v * 100)) }
 func fromCents(c int64) float64 { return float64(c) / 100 }
 
 var (
-	_ providers.Order                  = (*Order)(nil)
+	_ providers.ForeignOrder           = (*Order)(nil)
 	_ providers.OrderItem              = (*OrderItem)(nil)
 	_ providers.OrderReferenceProvider = (*Order)(nil)
 )

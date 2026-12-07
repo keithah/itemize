@@ -39,6 +39,25 @@ type Order interface {
 	GetRawData() interface{} // Provider-specific data if needed
 }
 
+// ForeignOrder is an optional interface of orders that may be paid in another
+// currency than the bank account's. Until WithCharge, all amounts of such an
+// order are 0, so that they cannot be mistaken for the account's currency.
+type ForeignOrder interface {
+	Order
+	// ForeignTotal returns the amount paid, such as "69.00 CAD", or "" if the
+	// order needs no conversion.
+	ForeignTotal() string
+	// WithCharge returns the order with its amounts converted so that the total
+	// is charge, the positive amount that the bank charged.
+	WithCharge(charge float64) Order
+}
+
+// AsForeignOrder returns order as a ForeignOrder if it needs conversion.
+func AsForeignOrder(order Order) (ForeignOrder, bool) {
+	foreign, ok := order.(ForeignOrder)
+	return foreign, ok && foreign.ForeignTotal() != ""
+}
+
 // OrderItem represents a single item in an order
 type OrderItem interface {
 	GetName() string

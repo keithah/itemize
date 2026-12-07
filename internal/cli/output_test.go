@@ -348,3 +348,12 @@ func TestRenderAndSummary_UnassignedNeedsReviewAndCustomThreshold(t *testing.T) 
 	}, nil, true, true)
 	assert.Contains(t, buf.String(), "Categorization: 0 llm · 0 cache · 0 rules · 2 unassigned (1 for review / <0.46)")
 }
+
+func TestFormatUnmatchedTotal(t *testing.T) {
+	assert.Equal(t, "unknown", formatUnmatchedTotal(0))
+	assert.Equal(t, "unknown", formatRecordTotal(0, "pending"))
+	assert.Equal(t, "unknown", formatRecordTotal(0, "failed"))
+	assert.Equal(t, "$0.00", formatRecordTotal(0, "success"))
+	assert.Equal(t, "$12.50", formatRecordTotal(12.5, "pending"))
+	assert.Equal(t, "$12.50", formatUnmatchedTotal(12.5))
+}

@@ -87,12 +87,24 @@ Or env vars: `EBAY_COOKIE_FILE` (used when `cookie_file` is empty), and, when th
 2. A discount is spread over the items in proportion to their prices. If an order is split, its shipping cost goes to the largest category. If a discount pays for the items, the shipping and tax that you still paid are divided between them instead. A free item in a paid order counts as one cent, so that no category gets a split of zero.
 3. The order is matched by amount and date to a Monarch transaction whose merchant name contains "eBay", ignoring case. If your bank's name for the merchant does not, rename it in Monarch.
 
+## Orders in other currencies
+
+The amount that your bank charges for a foreign order depends on its exchange rate, so itemize does not match these orders by amount. It looks for the order number, which eBay puts in the bank description, as in `eBay O*12-34567-89012`. As for other orders, the merchant name in Monarch must contain "eBay".
+
+- itemize converts the order at the rate that follows from the bank's charge. The splits add up to that charge, and the note shows the original amount, such as `(paid 103.92 CAD)`.
+- A charge that is still pending is left for a later sync, because the bank can still change its amount.
+- If your bank's description has no complete order number, or if several charges have the same one, the order stays in `itemize unmatched`. Split it by hand.
+- A separate foreign transaction fee from your bank is not part of the order, so itemize leaves it alone. It recognizes the fee by words such as "fee" or "foreign transaction" in its description. If your bank puts such words in the description of the charge itself, the order stays in `itemize unmatched`.
+- Until the charge is found, the order's amount is shown as unknown, and as `0` in JSON output.
+
+This has been tested with made-up foreign orders, not yet with a real foreign charge.
+
 ## Orders that are skipped
 
 - **Refunded and partly refunded orders.** Split a partly refunded order by hand.
 - **Orders whose amounts do not add up**, for example because of a gift card line that itemize does not recognize. These are skipped with a warning.
 - **Orders that cost less than a cent per item.**
-- **Orders that are not in US dollars.**
+- **Orders with amounts that itemize cannot read**, such as `1.234,56 €`. Amounts such as `EUR 12.34` and `C $12.34` work.
 - **Canceled orders** and orders with nothing charged.
 
 An order page that itemize cannot read is also skipped with a warning. The sync fails instead when eBay seems to block the session or to have changed its pages:

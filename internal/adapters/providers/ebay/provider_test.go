@@ -205,8 +205,7 @@ func TestUnsyncableOrders(t *testing.T) {
 		{"refunded all but two cents", refund(103.90), "partially refunded", "WARN"},
 		{"partially refunded", refund(20), "partially refunded", "WARN"},
 		{"uncharged", func(d *ebaygo.OrderDetail) { d.OrderTotal = 0 }, "nothing was charged", "DEBUG"},
-		{"not USD", func(d *ebaygo.OrderDetail) { d.Currency = "CAD" }, "not in US dollars", "WARN"},
-		{"currency unknown", func(d *ebaygo.OrderDetail) { d.Currency = "" }, "not in US dollars", "WARN"},
+		{"currency unknown", func(d *ebaygo.OrderDetail) { d.Currency = "" }, "currency is unknown", "WARN"},
 		{"less than a cent per item", func(d *ebaygo.OrderDetail) { d.OrderTotal = 0.01 }, "less than a cent per item", "WARN"},
 		{"no items", func(d *ebaygo.OrderDetail) { d.Items = nil }, "no items", "WARN"},
 	}
@@ -226,6 +225,14 @@ func TestUnsyncableOrders(t *testing.T) {
 			assert.Nil(t, order)
 		})
 	}
+}
+
+func TestFetchOrdersKeepsForeignOrders(t *testing.T) {
+	f := newFake(id1, id2, id3)
+	f.edit(id2, func(d *ebaygo.OrderDetail) { d.Currency = "EUR" })
+	orders, err := newHarness(f).FetchOrders(context.Background(), march)
+	require.NoError(t, err)
+	assert.Equal(t, []string{id2, id1, id3}, orderIDs(orders), "foreign orders come first")
 }
 
 func TestFetchOrdersIsolatedFailures(t *testing.T) {

@@ -28,6 +28,17 @@ type transactionReconciliationClient interface {
 	SetTransactionTags(ctx context.Context, id string, tagIDs ...string) error
 }
 
+// convertFromRecord gives a foreign order that was already synced the amount
+// that the bank charged for it.
+func convertFromRecord(order providers.Order, record *storage.ProcessingRecord) providers.Order {
+	foreign, ok := providers.AsForeignOrder(order)
+	if !ok || record.DryRun || record.TransactionAmount == 0 ||
+		(record.Status != "success" && record.Status != provisionalStatus) {
+		return order
+	}
+	return foreign.WithCharge(math.Abs(record.TransactionAmount))
+}
+
 // reconcileStoredOrder handles an order whose desired Monarch state is already
 // cached locally. It returns handled=true whenever normal categorization should
 // not run, which prevents repeated LLM calls for provisional orders.

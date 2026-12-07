@@ -34,7 +34,7 @@ Fetched 2 orders · 38/41 Monarch categories eligible
 | **Amazon** | Online orders | Consolidates multi-shipment charges; matches returns and refunds | Multiple named accounts | [Setup guide](docs/providers.md#amazon) |
 | **Target** | Online orders and Target Circle in-store receipts | Matches multi-shipment charges per invoice (`<order>`, `<order>-2`) | Multiple named accounts | [Setup guide](docs/providers.md#target) |
 | **Home Depot** | Online orders and in-store receipts | Single order/receipt match (refunds not yet synced) | Single login | [Setup guide](docs/providers.md#home-depot) |
-| **eBay** | Online purchases in US dollars | Single order match; skips refunded and partly refunded orders | Single login | [Setup guide](docs/providers.md#ebay) |
+| **eBay** | Online purchases | Single order match; skips refunded and partly refunded orders | Single login | [Setup guide](docs/providers.md#ebay) |
 
 All six providers also support assigning Monarch household transaction owners per provider or per account via [`itemize owners`](docs/configuration.md#transaction-owners).
 

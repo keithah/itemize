@@ -530,11 +530,11 @@ func renderStatusReport(out io.Writer, report StatusReport) error {
 		tw := tabwriter.NewWriter(ew, 0, 4, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "  ORDER ID\tPROVIDER\tDATE\tTOTAL\tSTATUS\tREASON")
 		for _, o := range pendingAndProv {
-			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t$%.2f\t%s\t%s\n",
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\n",
 				o.OrderID,
 				o.Provider,
 				o.OrderDate,
-				o.OrderTotal,
+				formatRecordTotal(o.OrderTotal, o.Status),
 				o.Status,
 				o.Reason,
 			)
@@ -551,11 +551,11 @@ func renderStatusReport(out io.Writer, report StatusReport) error {
 		tw := tabwriter.NewWriter(ew, 0, 4, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "  ORDER ID\tPROVIDER\tDATE\tTOTAL\tREASON")
 		for _, o := range report.FailedOrders {
-			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t$%.2f\t%s\n",
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n",
 				o.OrderID,
 				o.Provider,
 				o.OrderDate,
-				o.OrderTotal,
+				formatRecordTotal(o.OrderTotal, o.Status),
 				o.Reason,
 			)
 		}
@@ -565,6 +565,15 @@ func renderStatusReport(out io.Writer, report StatusReport) error {
 	}
 
 	return ew.err
+}
+
+// formatRecordTotal formats a stored order's total. An order paid in a foreign
+// currency has none until its charge is found.
+func formatRecordTotal(total float64, status string) string {
+	if total == 0 && (status == "pending" || status == "failed") {
+		return "unknown"
+	}
+	return fmt.Sprintf("$%.2f", total)
 }
 
 func renderHistoryReport(out io.Writer, report HistoryReport) error {
@@ -589,11 +598,11 @@ func renderHistoryReport(out io.Writer, report HistoryReport) error {
 		if o.SplitCount == 0 {
 			splits = "-"
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t$%.2f\t%s\t%s\t%s\n",
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			o.OrderID,
 			o.Provider,
 			o.OrderDate,
-			o.OrderTotal,
+			formatRecordTotal(o.OrderTotal, o.Status),
 			status,
 			splits,
 			o.ProcessedAt,
@@ -623,7 +632,7 @@ func formatOrderDetail(out io.Writer, detail OrderDetailReport) error {
 	if !r.ProcessedAt.IsZero() {
 		_, _ = fmt.Fprintf(ew, "  Processed At: %s\n", formatTimestamp(r.ProcessedAt))
 	}
-	_, _ = fmt.Fprintf(ew, "  Total:        $%.2f", r.OrderTotal)
+	_, _ = fmt.Fprintf(ew, "  Total:        %s", formatRecordTotal(r.OrderTotal, r.Status))
 	if r.OrderSubtotal != 0 || r.OrderTax != 0 || r.OrderTip != 0 {
 		_, _ = fmt.Fprintf(ew, " (subtotal $%.2f, tax $%.2f", r.OrderSubtotal, r.OrderTax)
 		if r.OrderTip != 0 {

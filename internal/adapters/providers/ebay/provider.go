@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -209,6 +210,20 @@ func (p *Provider) FetchOrders(ctx context.Context, opts providers.FetchOptions)
 			return nil, err
 		}
 	}
+	// Foreign orders claim their charges by order number. They go first, so that
+	// a US order for the same amount cannot take one of those charges.
+	slices.SortStableFunc(orders, func(a, b providers.Order) int {
+		_, aForeign := providers.AsForeignOrder(a)
+		_, bForeign := providers.AsForeignOrder(b)
+		switch {
+		case aForeign == bForeign:
+			return 0
+		case aForeign:
+			return -1
+		default:
+			return 1
+		}
+	})
 	p.logger.Info("fetched orders", slog.Int("total", len(orders)), slog.Int("failed", failed))
 	return orders, nil
 }
@@ -252,15 +267,15 @@ func (p *Provider) loadOrder(ctx context.Context, orderID string) (*Order, error
 	return &Order{detail: detail}, nil
 }
 
-// checkOrder returns nil if the order has one USD charge that its items
+// checkOrder returns nil if the order has one charge that its items
 // explain.
 func checkOrder(d ebaygo.OrderDetail) *skipError {
 	charged, refunded := toCents(d.Charged()), toCents(d.TotalRefunded)
 	switch {
 	case d.Canceled:
 		return &skipError{reason: "the order was canceled", level: slog.LevelDebug}
-	case d.Currency != "USD":
-		return &skipError{reason: "the order is not in US dollars", level: slog.LevelWarn}
+	case d.Currency == "":
+		return &skipError{reason: "the order's currency is unknown", level: slog.LevelWarn}
 	case refunded > 0 && refunded >= charged-1:
 		return &skipError{reason: "the order was fully refunded", level: slog.LevelDebug}
 	case refunded > 0:
