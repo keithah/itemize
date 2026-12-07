@@ -2,9 +2,9 @@
 
 [Back to README](../README.md) · [Configuration & CLI Reference](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-**Jump to:** [Amazon](#amazon) · [Target](#target) · [Costco](#costco) · [Walmart](#walmart) · [AI login (OpenRouter & ChatGPT)](#ai-login-openrouter-and-chatgpt) · [Verify all logins](#verify-all-logins)
+**Jump to:** [Amazon](#amazon) · [Target](#target) · [Costco](#costco) · [Walmart](#walmart) · [Best Buy](#best-buy) · [AI login (OpenRouter & ChatGPT)](#ai-login-openrouter-and-chatgpt) · [Verify all logins](#verify-all-logins)
 
-None of the four supported retailers offer a public personal-finance OAuth API, so `itemize` reads order history through local browser sessions or saved OAuth tokens stored under your home directory. You only need to configure the retailers you actually use; `itemize sync` and `itemize doctor` automatically discover saved accounts and skip unconfigured providers.
+None of the supported retailers offer a public personal-finance OAuth API, so `itemize` reads order history through local browser sessions or saved OAuth tokens stored under your home directory. You only need to configure the retailers you actually use; `itemize sync` and `itemize doctor` automatically discover saved accounts and skip unconfigured providers.
 
 | Retailer | Credential path | Multi-account (`-account`) | Purchases synced | Refunds & multi-charge behavior |
 | :--- | :--- | :--- | :--- | :--- |
@@ -12,6 +12,7 @@ None of the four supported retailers offer a public personal-finance OAuth API, 
 | [Target](#target) | `~/.itemize/target/session-<account>.json` | Yes | Online orders + Target Circle in-store receipts | Matches multi-shipment online charges per invoice (`<order>`, `<order>-2`); skips returns |
 | [Costco](#costco) | `~/.costco/config.json` + `~/.costco/tokens.json` | No | Warehouse in-store receipts (incl. fuel and instant rebates) + online orders | Single receipt/order match; no refund sync |
 | [Walmart](#walmart) | `~/.walmart-api/cookies.json` | No | Online, pickup/delivery (incl. driver tips), and linked in-store purchases | Consolidates multi-delivery charges; matches inline and standalone refunds |
+| [Best Buy](#best-buy) | `~/.itemize/bestbuy/` | No | Online orders + in-store purchases | Single charge match; skips multi-shipment charges and returns |
 
 ---
 
@@ -172,6 +173,17 @@ When Walmart splits a single order across multiple deliveries or card charges, `
 ## Home Depot
 
 Home Depot uses browser cookie replay: export your logged-in homedepot.com cookies to `~/.homedepot-api/cookies.json` (or set `HOMEDEPOT_COOKIE_FILE`). Online orders and in-store receipts are both synced. Full walkthrough, config, and troubleshooting: [docs/homedepot-specifics.md](homedepot-specifics.md).
+
+---
+
+## Best Buy
+
+```bash
+itemize bestbuy setup              # sign in once in the window that opens
+itemize bestbuy -dry-run -days 14
+```
+
+Online orders and in-store purchases are both synced. Best Buy refuses requests from outside a browser, so each sync briefly opens a browser window. This needs a desktop session on macOS or Linux. Details and troubleshooting: [docs/bestbuy-specifics.md](bestbuy-specifics.md).
 
 ---
 

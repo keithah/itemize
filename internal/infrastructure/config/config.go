@@ -34,6 +34,7 @@ type Config struct {
 	ChatGPT        ChatGPTConfig       `yaml:"chatgpt"`
 	OpenRouter     OpenRouterConfig    `yaml:"openrouter"`
 	Anthropic      AnthropicConfig     `yaml:"anthropic"`
+	Gemini         GeminiConfig        `yaml:"gemini"`
 	ClaudeCLI      ClaudeCLIConfig     `yaml:"claude_cli"`
 	Categorizer    CategorizerConfig   `yaml:"categorizer"`
 	Storage        StorageConfig       `yaml:"storage"`
@@ -111,6 +112,12 @@ type AnthropicConfig struct {
 	Model  string `yaml:"model"`
 }
 
+// GeminiConfig holds Google AI Studio (Gemini) API configuration.
+type GeminiConfig struct {
+	APIKey string `yaml:"api_key"`
+	Model  string `yaml:"model"`
+}
+
 // ClaudeCLIConfig holds local Claude CLI subprocess configuration.
 type ClaudeCLIConfig struct {
 	Binary string `yaml:"binary"`
@@ -119,8 +126,9 @@ type ClaudeCLIConfig struct {
 
 // CategorizerConfig selects which LLM backend the categorizer uses and how
 // items are categorized. Provider may be "openai", "openai-decisions",
-// "chatgpt", "openrouter", "anthropic", "claude-cli", or "" (auto-detect from
-// configured API keys, custom OpenAI base_url, or saved auth-store credentials).
+// "chatgpt", "openrouter", "anthropic", "gemini", "claude-cli", "ollama",
+// "lmstudio", or "" (auto-detect from configured API keys, custom OpenAI
+// base_url, or saved auth-store credentials).
 type CategorizerConfig struct {
 	Provider           string               `yaml:"provider"`
 	CacheEnabled       *bool                `yaml:"cache_enabled"`
@@ -169,6 +177,7 @@ type ProvidersConfig struct {
 	Amazon    AmazonConfig    `yaml:"amazon"`
 	Target    TargetConfig    `yaml:"target"`
 	HomeDepot HomeDepotConfig `yaml:"homedepot"`
+	BestBuy   BestBuyConfig   `yaml:"bestbuy"`
 }
 
 // WalmartConfig holds Walmart-specific settings
@@ -285,6 +294,37 @@ func (c HomeDepotConfig) RateLimitDuration() (time.Duration, error) {
 	d, err := time.ParseDuration(raw)
 	if err != nil || d < 0 {
 		return 0, fmt.Errorf("invalid providers.homedepot.rate_limit %q: use a duration such as 1s or 500ms", raw)
+	}
+	return d, nil
+}
+
+// BestBuyConfig holds Best Buy-specific settings. `itemize bestbuy setup` saves
+// the sign-in in ~/.itemize/bestbuy. Enabled, LookbackDays, and MaxOrders apply
+// to `itemize sync`; RateLimit is the pause between requests.
+type BestBuyConfig struct {
+	Enabled      *bool  `yaml:"enabled"`
+	RateLimit    string `yaml:"rate_limit"`
+	LookbackDays int    `yaml:"lookback_days"`
+	MaxOrders    int    `yaml:"max_orders"`
+	BrowserPath  string `yaml:"browser_path"`    // Optional Chromium-based browser program
+	Owner        string `yaml:"owner,omitempty"` // Optional Monarch owner for Best Buy orders
+}
+
+// IsEnabled reports whether Best Buy is enabled, defaulting to true when omitted.
+func (c BestBuyConfig) IsEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
+// RateLimitDuration parses RateLimit. Empty returns 0, meaning the provider
+// default.
+func (c BestBuyConfig) RateLimitDuration() (time.Duration, error) {
+	raw := strings.TrimSpace(c.RateLimit)
+	if raw == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid providers.bestbuy.rate_limit %q: use a duration such as 1s or 500ms", raw)
 	}
 	return d, nil
 }
@@ -427,6 +467,10 @@ func LoadFromEnv() *Config {
 			APIKey: firstNonEmpty(os.Getenv("ANTHROPIC_API_KEY"), os.Getenv("CLAUDE_API_KEY")),
 			Model:  getEnv("ANTHROPIC_MODEL", "claude-haiku-4-5"),
 		},
+		Gemini: GeminiConfig{
+			APIKey: strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
+			Model:  strings.TrimSpace(os.Getenv("GEMINI_MODEL")),
+		},
 		ClaudeCLI: ClaudeCLIConfig{
 			Binary: strings.TrimSpace(os.Getenv("CLAUDE_CLI_BINARY")),
 			Model:  strings.TrimSpace(os.Getenv("CLAUDE_CLI_MODEL")),
@@ -464,6 +508,11 @@ func LoadFromEnv() *Config {
 				MaxOrders:    getEnvInt("HOMEDEPOT_MAX_ORDERS", 0),
 				CookieFile:   getEnv("HOMEDEPOT_COOKIE_FILE", ""),
 			},
+			BestBuy: BestBuyConfig{
+				Enabled:      boolPtr(true),
+				LookbackDays: getEnvInt("BESTBUY_LOOKBACK_DAYS", 14),
+				MaxOrders:    getEnvInt("BESTBUY_MAX_ORDERS", 0),
+			},
 		},
 		Observability: ObservabilityConfig{
 			Logging: LoggingConfig{
@@ -484,7 +533,7 @@ func LoadOrEnv() *Config {
 // LoadOrEnv_WithPath tries to load from specified path, falls back to environment variables.
 // Explicit LOG_LEVEL, LOG_FORMAT, OPENAI_MODEL, OPENAI_DECISIONS_MODEL,
 // OPENAI_BASE_URL, CHATGPT_MODEL, OPENROUTER_API_KEY, OPENROUTER_MODEL,
-// ANTHROPIC_MODEL, CLAUDE_CLI_BINARY, CLAUDE_CLI_MODEL,
+// ANTHROPIC_MODEL, GEMINI_API_KEY, GEMINI_MODEL, CLAUDE_CLI_BINARY, CLAUDE_CLI_MODEL,
 // CATEGORIZER_PROVIDER, CATEGORIZER_REVIEW_THRESHOLD, CATEGORIZER_EXPLICIT_REVIEW,
 // MONARCH_SYNC_TAG, MONARCH_SYNC_TAG_COLOR, MONARCH_REVIEW_LOW_CONFIDENCE, and
 // MONARCH_INCLUDE_ORDER_LINKS environment variables override config.yaml values.
@@ -526,6 +575,12 @@ func LoadOrEnv_WithPath(path string) *Config {
 		}
 		if val, ok := os.LookupEnv("ANTHROPIC_MODEL"); ok && strings.TrimSpace(val) != "" {
 			cfg.Anthropic.Model = strings.TrimSpace(val)
+		}
+		if val, ok := os.LookupEnv("GEMINI_API_KEY"); ok && strings.TrimSpace(val) != "" {
+			cfg.Gemini.APIKey = strings.TrimSpace(val)
+		}
+		if val, ok := os.LookupEnv("GEMINI_MODEL"); ok && strings.TrimSpace(val) != "" {
+			cfg.Gemini.Model = strings.TrimSpace(val)
 		}
 		if val, ok := os.LookupEnv("CLAUDE_CLI_BINARY"); ok && strings.TrimSpace(val) != "" {
 			cfg.ClaudeCLI.Binary = strings.TrimSpace(val)
@@ -748,6 +803,8 @@ func (c *Config) ResolveOwner(provider, account string) string {
 		return strings.TrimSpace(c.Providers.Costco.Owner)
 	case "homedepot":
 		return strings.TrimSpace(c.Providers.HomeDepot.Owner)
+	case "bestbuy":
+		return strings.TrimSpace(c.Providers.BestBuy.Owner)
 	default:
 		return ""
 	}
@@ -776,6 +833,9 @@ func (c *Config) ConfiguredOwners() []OwnerConfigEntry {
 	entries = appendSortedAccountOwners(entries, "target", c.Providers.Target.AccountOwners)
 	if owner := strings.TrimSpace(c.Providers.HomeDepot.Owner); owner != "" {
 		entries = append(entries, OwnerConfigEntry{Provider: "homedepot", Owner: owner})
+	}
+	if owner := strings.TrimSpace(c.Providers.BestBuy.Owner); owner != "" {
+		entries = append(entries, OwnerConfigEntry{Provider: "bestbuy", Owner: owner})
 	}
 	return entries
 }

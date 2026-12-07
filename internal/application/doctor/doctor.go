@@ -41,12 +41,14 @@ type Options struct {
 
 // CheckResult is a single ordered diagnostic result in a doctor report.
 type CheckResult struct {
-	Group      string `json:"group"`
-	Key        string `json:"key"`
-	Name       string `json:"name"`
-	Status     Status `json:"status"`
-	Detail     string `json:"detail"`
-	Fix        string `json:"fix,omitempty"`
+	Group  string `json:"group"`
+	Key    string `json:"key"`
+	Name   string `json:"name"`
+	Status Status `json:"status"`
+	Detail string `json:"detail"`
+	Fix    string `json:"fix,omitempty"`
+	// Timeout is set if it differs from the report's.
+	Timeout    string `json:"timeout,omitempty"`
 	DurationMs int64  `json:"duration_ms"`
 }
 
@@ -222,7 +224,12 @@ func Run(ctx context.Context, cfg *config.Config, deps Deps, opts Options) (Repo
 			t := target
 			tasks = append(tasks, scheduledCheck{
 				run: func() CheckResult {
-					return runProviderCheck(ctx, cfg, deps, t, opts.Offline, timeout)
+					own := providerTimeout(t.Provider, opts.Timeout)
+					res := runProviderCheck(ctx, cfg, deps, t, opts.Offline, own)
+					if own != timeout {
+						res.Timeout = own.String()
+					}
+					return res
 				},
 			})
 		}
@@ -517,6 +524,7 @@ func validateRuleSemantics(
 		targets.ProviderAmazon:    true,
 		targets.ProviderTarget:    true,
 		targets.ProviderHomeDepot: true,
+		targets.ProviderBestBuy:   true,
 	}
 	for i, r := range rules {
 		p := strings.ToLower(strings.TrimSpace(r.Provider))
@@ -544,6 +552,27 @@ func validateRuleSemantics(
 		}
 	}
 	return warnings
+}
+
+// bestBuyTimeout is the least time Best Buy's check gets: it opens a browser and
+// may wait about a minute for Best Buy to renew an older sign-in, which a shorter
+// limit would cut off.
+const bestBuyTimeout = 150 * time.Second
+
+// checkStopGrace is how long Best Buy's check gets to stop after it timed out,
+// so that its browser can close and save the sign-in before doctor exits.
+var checkStopGrace = 30 * time.Second
+
+// providerTimeout returns the requested timeout, or the provider's default if it
+// is zero. Best Buy never gets less than bestBuyTimeout.
+func providerTimeout(provider string, requested time.Duration) time.Duration {
+	if provider == targets.ProviderBestBuy {
+		return max(requested, bestBuyTimeout)
+	}
+	if requested > 0 {
+		return requested
+	}
+	return DefaultTimeout
 }
 
 func runProviderCheck(
@@ -594,11 +623,20 @@ func runProviderCheck(
 			Status: StatusFail,
 			Detail: conciseErr(cctx.Err(), timeout),
 		}
+		// Best Buy's check must close its browser to save the sign-in, so it
+		// gets a while to stop. Other checks are left behind at once.
+		if target.Provider == targets.ProviderBestBuy {
+			select {
+			case <-ch:
+			case <-time.After(checkStopGrace):
+			}
+		}
 	}
 	res.Status = outcome.Status
 	res.Detail = outcome.Detail
 	res.Fix = outcome.Fix
-	if res.Status == StatusFail && res.Fix == "" {
+	// Best Buy's checker leaves Fix empty if a new sign-in would not help.
+	if res.Status == StatusFail && res.Fix == "" && target.Provider != targets.ProviderBestBuy {
 		res.Fix = targets.FixCommand(target.Provider, target.Account, fixCookieFile(cfg, target.Provider))
 	}
 	res.DurationMs = time.Since(started).Milliseconds()

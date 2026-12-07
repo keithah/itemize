@@ -46,7 +46,7 @@ func ParseDoctorFlags(args []string, errOut io.Writer) (DoctorFlags, error) {
 	fs.StringVar(&flags.Providers, "providers", "", "Comma-separated checks to run (e.g. monarch,costco,amazon:wife)")
 	fs.StringVar(&flags.Exclude, "exclude", "", "Comma-separated checks to skip (e.g. walmart,amazon:old)")
 	fs.BoolVar(&flags.Offline, "offline", false, "Skip network calls; inspect config, SQLite, rules, and local credentials only")
-	fs.DurationVar(&flags.Timeout, "timeout", doctor.DefaultTimeout, "Per-check timeout")
+	fs.DurationVar(&flags.Timeout, "timeout", 0, "Per-check timeout (default 15s; Best Buy always gets at least 150s)")
 	fs.BoolVar(&flags.JSON, "json", false, "Emit structured JSON report on stdout")
 	fs.BoolVar(&flags.Verbose, "verbose", false, "Enable debug diagnostics on stderr")
 
@@ -249,6 +249,8 @@ func checkConcreteProvider(
 		return checkTargetDoctor(ctx, target, offline, baseLogger)
 	case targets.ProviderHomeDepot:
 		return checkHomeDepotDoctor(ctx, cfg, offline, baseLogger)
+	case targets.ProviderBestBuy:
+		return checkBestBuyDoctor(ctx, cfg, offline, baseLogger)
 	default:
 		return doctor.ProviderOutcome{
 			Status: doctor.StatusFail,
@@ -383,6 +385,37 @@ func checkHomeDepotDoctor(ctx context.Context, cfg *config.Config, offline bool,
 	return doctor.ProviderOutcome{Status: doctor.StatusOK, Detail: "valid"}
 }
 
+// bestBuySetupHint ends the Best Buy errors that a new sign-in fixes.
+const bestBuySetupHint = "; run `itemize bestbuy setup`"
+
+func checkBestBuyDoctor(ctx context.Context, cfg *config.Config, offline bool, baseLogger *slog.Logger) doctor.ProviderOutcome {
+	ok, detail := HasBestBuyCredentials()
+	if !ok {
+		return doctor.ProviderOutcome{Status: doctor.StatusFail, Detail: detail, Fix: targets.FixCommand(targets.ProviderBestBuy, "", "")}
+	}
+	if offline {
+		return doctor.ProviderOutcome{Status: doctor.StatusOK, Detail: fmt.Sprintf("sign-in present (%s, offline)", detail)}
+	}
+	provider, err := NewBestBuyProviderWithLogger(cfg, baseLogger)
+	if err == nil {
+		err = provider.HealthCheck(ctx)
+	}
+	if err != nil {
+		return bestBuyDoctorFailure(err)
+	}
+	return doctor.ProviderOutcome{Status: doctor.StatusOK, Detail: "valid"}
+}
+
+// bestBuyDoctorFailure suggests setup only if the error does. The other errors,
+// such as a refused request, say themselves what to do.
+func bestBuyDoctorFailure(err error) doctor.ProviderOutcome {
+	out := doctor.ProviderOutcome{Status: doctor.StatusFail, Detail: cleanProviderError(targets.ProviderBestBuy, err)}
+	if strings.HasSuffix(err.Error(), bestBuySetupHint) {
+		out.Fix = targets.FixCommand(targets.ProviderBestBuy, "", "")
+	}
+	return out
+}
+
 func checkAmazonDoctor(ctx context.Context, cfg *config.Config, target targets.Target, offline bool, baseLogger *slog.Logger) doctor.ProviderOutcome {
 	ok, detail := HasAmazonCredentials(cfg, target.Account)
 	if !ok {
@@ -496,6 +529,11 @@ func cleanProviderError(provider string, err error) string {
 		}
 		msg = strings.TrimPrefix(msg, "amazon auth check failed: ")
 	}
+	// Likewise for Best Buy, whose errors name the command in the Fix line.
+	if provider == targets.ProviderBestBuy {
+		msg = strings.TrimSuffix(msg, bestBuySetupHint)
+		msg = strings.TrimPrefix(msg, "best buy health check failed: ")
+	}
 	msg = strings.TrimPrefix(msg, "health check failed: ")
 	msg = strings.TrimPrefix(msg, "walmart health check failed: ")
 	msg = strings.TrimPrefix(msg, "home depot health check failed: ")
@@ -538,6 +576,11 @@ func RenderDoctorReport(w io.Writer, report doctor.Report) {
 	st := newOutputStyler(w)
 
 	headerMeta := fmt.Sprintf("timeout: %s", report.Timeout)
+	for _, c := range report.Checks {
+		if c.Timeout != "" {
+			headerMeta += fmt.Sprintf(", %s: %s", c.Name, c.Timeout)
+		}
+	}
 	if report.Offline {
 		headerMeta = "offline"
 	}

@@ -402,6 +402,7 @@ func DiscoverTargets(cfg *config.Config) (targets.Discovery, error) {
 	hasCostco, costcoDetail := HasCostcoCredentials(cfg)
 	hasWalmart, walmartDetail := HasWalmartCredentials()
 	hasHomeDepot, homeDepotDetail := HasHomeDepotCredentials(cfg)
+	hasBestBuy, bestBuyDetail := HasBestBuyCredentials()
 	amazonAccounts, err := ListAllAmazonAccounts(cfg)
 	if err != nil {
 		return targets.Discovery{}, err
@@ -416,6 +417,8 @@ func DiscoverTargets(cfg *config.Config) (targets.Discovery, error) {
 		HasWalmart:      hasWalmart,
 		HasHomeDepot:    hasHomeDepot,
 		HomeDepotDetail: homeDepotDetail,
+		HasBestBuy:      hasBestBuy,
+		BestBuyDetail:   bestBuyDetail,
 		WalmartDetail:   walmartDetail,
 		AmazonAccounts:  amazonAccounts,
 		AmazonAccountHas: func(account string) (bool, string) {

@@ -91,7 +91,7 @@ func RunServe(cfg *config.Config, flags *ServeFlags) error {
 		// Start background cleanup for stale jobs (checks every 5 minutes)
 		syncService.StartBackgroundCleanup(5 * time.Minute)
 
-		logger.Info("sync service initialized", "providers", []string{"walmart", "costco", "amazon", "target", "homedepot"})
+		logger.Info("sync service initialized", "providers", []string{"walmart", "costco", "amazon", "target", "homedepot", "bestbuy"})
 	}
 
 	// Create API config
@@ -174,6 +174,9 @@ func newServeProviderFactory(jobBaseLogger func(*config.Config, bool) *slog.Logg
 		},
 		"homedepot": func(_ context.Context, c *config.Config, _ string, verbose bool) (providers.OrderProvider, error) {
 			return NewHomeDepotProviderWithLogger(c, jobBaseLogger(c, verbose))
+		},
+		"bestbuy": func(_ context.Context, c *config.Config, _ string, verbose bool) (providers.OrderProvider, error) {
+			return NewBestBuyProviderWithLogger(c, jobBaseLogger(c, verbose))
 		},
 	}
 }

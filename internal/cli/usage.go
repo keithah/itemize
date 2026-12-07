@@ -28,6 +28,7 @@ Commands:
   walmart     Sync Walmart orders
   target      Sync Target in-store and online orders
   homedepot   Sync Home Depot in-store and online orders
+  bestbuy     Sync Best Buy in-store and online orders
   target set-session -account <name>
               Save a target.com login from a DevTools 'Copy as cURL' read on stdin
   target refresh -account <name>
@@ -56,7 +57,7 @@ Commands:
   version     Print version, commit, and build date (also: -version, --version)
 
 Status / History Flags:
-  -provider name   Filter by provider (e.g. walmart, costco, amazon, target, homedepot)
+  -provider name   Filter by provider (e.g. walmart, costco, amazon, target, homedepot, bestbuy)
   -status state    Filter history by status (success, pending, provisional, failed, skipped)
   -days int        Lookback window in days (status default 30, history default 0 = all time)
   -limit int       Maximum history rows to display (default 50, max 500)
@@ -111,7 +112,9 @@ Environment Variables:
   OPENROUTER_API_KEY           OpenRouter API key (or run 'itemize auth login openrouter')
   OPENROUTER_MODEL             OpenRouter model override (default openrouter/free)
   ANTHROPIC_API_KEY            Anthropic Claude API key
-  CATEGORIZER_PROVIDER         Force backend: 'openai', 'openai-decisions', 'chatgpt', 'openrouter', 'anthropic', or 'claude-cli'
+  GEMINI_API_KEY               Google AI Studio (Gemini) API key
+  GEMINI_MODEL                 Gemini model override (default gemini-3.5-flash-lite)
+  CATEGORIZER_PROVIDER         Force backend: 'openai', 'openai-decisions', 'chatgpt', 'openrouter', 'anthropic', 'gemini', or 'claude-cli'
   CATEGORIZER_REVIEW_THRESHOLD Override low-confidence threshold in (0, 1]
   CATEGORIZER_EXPLICIT_REVIEW  Enable/disable explicit review choices ('true'/'false')
   CLAUDE_CLI_MODEL             Model override for CATEGORIZER_PROVIDER=claude-cli

@@ -380,7 +380,7 @@ func TestClassifyErrorKind_AndCaptureError(t *testing.T) {
 
 	// Config errors mentioning "cookie" or "token" or other config phrases must classify as config, not provider_auth.
 	assert.Equal(t, "config", ClassifyErrorKind(errors.New(`invalid categorizer rules: rule 1: invalid regex "cookies["`)))
-	assert.Equal(t, "config", ClassifyErrorKind(errors.New(`unknown categorizer provider "gemini"`)))
+	assert.Equal(t, "config", ClassifyErrorKind(errors.New(`unknown categorizer provider "unknown-provider"`)))
 	assert.Equal(t, "config", ClassifyErrorKind(errors.New(`unknown target "bestbuy"`)))
 	assert.Equal(t, "config", ClassifyErrorKind(errors.New(`invalid target "amazon:bad/name"`)))
 	assert.Equal(t, "config", ClassifyErrorKind(errors.New(`invalid account name "bad/name"`)))
@@ -516,5 +516,13 @@ func TestScrubEvent_RedactsHomeDepotOrderIDs(t *testing.T) {
 		got := scrubEvent(event, nil).Exception[0].Value
 		assert.NotContains(t, got, id)
 		assert.Contains(t, got, "not found")
+	}
+}
+
+func TestScrubEvent_RedactsBestBuyOrderIDs(t *testing.T) {
+	for _, id := range []string{"BBY01-100000000001", "bby01-100000000001", "bby-store-1-2-3-010126", "100 2 3003 052026"} {
+		event := &sentry.Event{Exception: []sentry.Exception{{Value: "failed to fetch order " + id + ": cannot sync best buy order: it is a return"}}}
+		got := scrubEvent(event, nil).Exception[0].Value
+		assert.Equal(t, "failed to fetch order [order-id]: cannot sync best buy order: it is a return", got)
 	}
 }

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/eshaffer321/itemize/internal/adapters/clients"
@@ -149,8 +151,26 @@ func NewRouter(deps RouterDeps) *Router {
 
 // Run executes the CLI entrypoint with explicit arguments and I/O streams.
 // args should exclude the binary name (i.e., pass os.Args[1:]).
+// SIGTERM (from cron, launchd or `timeout`) cancels ctx instead of ending the
+// process, so that cleanup still runs; a run that has not returned within
+// terminateGrace, such as one waiting at a prompt, is then ended. Either way the
+// exit code is 143, as for a process ended by SIGTERM. serve keeps its own
+// graceful shutdown. Ctrl-C keeps its default handling, which also reaches a
+// browser started from the terminal.
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return NewRouter(defaultRouterDeps()).Run(ctx, args, stdin, stdout, stderr)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	router := NewRouter(defaultRouterDeps())
+	if !handlesSIGTERM(args) {
+		return router.Run(ctx, args, stdin, stdout, stderr)
+	}
+	ctx, stop := signalContext(ctx, syscall.SIGTERM)
+	defer stop()
+	done := exitAfterGrace(ctx, terminateGrace, os.Exit)
+	code := router.Run(ctx, args, stdin, stdout, stderr)
+	done()
+	return terminatedExitCode(ctx, code)
 }
 
 // Run dispatches the CLI command in args and returns the process exit code.
@@ -446,7 +466,7 @@ func (r *Router) Run(ctx context.Context, args []string, stdin io.Reader, stdout
 			return code
 		}
 		return ExitCodeOK
-	case "costco", "walmart", "amazon", "target", "homedepot":
+	case "costco", "walmart", "amazon", "target", "homedepot", "bestbuy":
 		return r.runProvider(ctx, command, rest, stdin, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stdout, "Unknown provider: %s\n", command)
@@ -550,6 +570,9 @@ func (r *Router) captureMultiSyncTelemetry(cfg *config.Config, flags MultiSyncFl
 }
 
 func (r *Router) runProvider(ctx context.Context, providerName string, rest []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if providerName == "bestbuy" && len(rest) > 0 && rest[0] == "setup" {
+		return r.runBestBuySetup(ctx, rest[1:], stdout, stderr)
+	}
 	amazonSetup := providerName == "amazon" && len(rest) > 0 && rest[0] == "setup"
 	amazonReturns := providerName == "amazon" && len(rest) > 0 && rest[0] == "returns"
 	targetSubcommand := ""
@@ -874,7 +897,7 @@ func learnTelemetryTags(flags LearnFlags) map[string]string {
 		"json":          fmt.Sprintf("%t", flags.JSON),
 	}
 	switch p := strings.ToLower(strings.TrimSpace(flags.Provider)); p {
-	case "walmart", "costco", "amazon", "target", "homedepot":
+	case "walmart", "costco", "amazon", "target", "homedepot", "bestbuy":
 		tags["provider"] = p
 	}
 	return tags
@@ -1105,6 +1128,8 @@ func defaultRunProviderSync(
 		provider, err = NewTargetProviderWithContext(ctx, cfg, rootLogger, account)
 	case "homedepot":
 		provider, err = NewHomeDepotProviderWithLogger(cfg, rootLogger)
+	case "bestbuy":
+		provider, err = NewBestBuyProviderWithLogger(cfg, rootLogger)
 	default:
 		return nil, &stagedError{stage: "provider_create", err: fmt.Errorf("unknown provider: %s", providerName)}
 	}

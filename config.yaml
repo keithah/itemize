@@ -69,6 +69,16 @@ providers:
     # Optional Monarch transaction owner (saved to ~/.itemize/owners.yaml by `itemize owners set`):
     # owner: ""
 
+  # Sign in with `itemize bestbuy setup`.
+  bestbuy:
+    enabled: true
+    rate_limit: 1s        # pause between requests
+    lookback_days: 14     # used by `itemize sync`
+    max_orders: 0
+    # Optional Chromium-based browser; empty means an installed Chrome, Edge, or Chromium.
+    browser_path: ""
+    # owner: ""
+
 # Monarch API configuration (browser session cookie — see README)
 monarch:
   cookie: "${MONARCH_COOKIE}"

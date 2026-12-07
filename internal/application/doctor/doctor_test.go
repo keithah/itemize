@@ -81,7 +81,7 @@ func TestRun_FullDeterministicOrderSummaryAndSharedMonarchCall(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), monarchCalls.Load(), "Monarch categories must be fetched only once across Monarch + Categorizer checks")
 
-	require.Len(t, report.Checks, 9)
+	require.Len(t, report.Checks, 10)
 	names := make([]string, len(report.Checks))
 	for i, c := range report.Checks {
 		names[i] = c.Name
@@ -96,6 +96,7 @@ func TestRun_FullDeterministicOrderSummaryAndSharedMonarchCall(t *testing.T) {
 		"Amazon (wife)",
 		"Target (default)",
 		"Home Depot",
+		"Best Buy",
 	}, names)
 
 	assert.Equal(t, "openai (gpt-6-luna) · 2 rules valid", report.Checks[2].Detail)
@@ -108,7 +109,7 @@ func TestRun_FullDeterministicOrderSummaryAndSharedMonarchCall(t *testing.T) {
 
 	assert.Equal(t, StatusSkip, report.Checks[8].Status)
 
-	assert.Equal(t, Summary{OK: 5, Warn: 1, Failed: 1, Skipped: 2}, report.Summary)
+	assert.Equal(t, Summary{OK: 5, Warn: 1, Failed: 1, Skipped: 3}, report.Summary)
 	assert.True(t, report.HasFailures())
 }
 
