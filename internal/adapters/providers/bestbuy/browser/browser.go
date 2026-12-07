@@ -34,12 +34,15 @@ const (
 
 // Errors have fixed texts: they can reach telemetry.
 var (
-	ErrNotSetUp  = errors.New("best buy has no saved sign-in; run `itemize bestbuy setup`")
+	ErrNotSetUp = errors.New("best buy has no saved sign-in; run `itemize bestbuy setup`")
+	// ErrBusy means another itemize run has the Best Buy browser open.
+	ErrBusy      = errors.New("another itemize run is using best buy right now (`itemize serve` may be syncing); try again when it has finished")
 	ErrSignedOut = errors.New("best buy sign-in expired; run `itemize bestbuy setup`")
 
 	errNoBrowser    = errors.New("found no Google Chrome, Microsoft Edge, or Chromium; install one, or set providers.bestbuy.browser_path")
 	errBrowserPath  = errors.New("providers.bestbuy.browser_path is not a program that can run; on macOS, name the file inside the app, such as \"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\"")
 	errPlatform     = errors.New("the best buy provider does not support Windows")
+	errProfile      = errors.New("could not create the best buy browser profile in ~/.itemize/bestbuy")
 	errStart        = errors.New("the best buy browser window could not start; close any window left from an earlier run, and run itemize on the desktop, not over SSH")
 	errLoad         = errors.New("the best buy purchases page did not load; try again later")
 	errRequest      = errors.New("best buy did not answer the browser; check the network connection, or try again later")
@@ -77,6 +80,7 @@ func (o Options) SessionFile() string { return filepath.Join(o.Dir, "session.jso
 // Page is a Best Buy page in a running browser. It is for one caller at a time.
 type Page struct {
 	opts      Options
+	unlock    func() // releases the profile once the browser has ended
 	proc      *process
 	conn      *conn
 	session   string
@@ -392,8 +396,14 @@ func startPage(opts Options, url string, start launcher) (*Page, error) {
 	for _, dir := range []string{opts.Dir, opts.profileDir()} {
 		// #nosec G302 -- a directory needs the execute bit; only the owner has access.
 		if os.MkdirAll(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
-			return nil, errors.New("could not create the best buy browser profile in ~/.itemize/bestbuy")
+			return nil, errProfile
 		}
+	}
+	// The browser hands a second start on the same profile to the window that
+	// is open, so a second run would fail without saying why.
+	unlock, err := lockProfile(opts.Dir)
+	if err != nil {
+		return nil, err
 	}
 	proc, err := start(path, []string{
 		"--user-data-dir=" + opts.profileDir(),
@@ -403,9 +413,10 @@ func startPage(opts Options, url string, start launcher) (*Page, error) {
 		url,
 	})
 	if err != nil {
+		unlock()
 		return nil, errStart
 	}
-	p := &Page{opts: opts, proc: proc, conn: newConn(proc.in, proc.out), exited: make(chan struct{}), poll: 500 * time.Millisecond}
+	p := &Page{opts: opts, unlock: unlock, proc: proc, conn: newConn(proc.in, proc.out), exited: make(chan struct{}), poll: 500 * time.Millisecond}
 	go func() {
 		defer close(p.exited)
 		proc.wait()
@@ -425,6 +436,9 @@ func (p *Page) shutdown() {
 		<-p.exited
 	}
 	p.conn.close()
+	if p.unlock != nil {
+		p.unlock()
+	}
 }
 
 type tab struct {

@@ -46,7 +46,7 @@ func ParseDoctorFlags(args []string, errOut io.Writer) (DoctorFlags, error) {
 	fs.StringVar(&flags.Providers, "providers", "", "Comma-separated checks to run (e.g. monarch,costco,amazon:wife)")
 	fs.StringVar(&flags.Exclude, "exclude", "", "Comma-separated checks to skip (e.g. walmart,amazon:old)")
 	fs.BoolVar(&flags.Offline, "offline", false, "Skip network calls; inspect config, SQLite, rules, and local credentials only")
-	fs.DurationVar(&flags.Timeout, "timeout", 0, "Per-check timeout (default 15s; 150s for Best Buy)")
+	fs.DurationVar(&flags.Timeout, "timeout", 0, "Per-check timeout (default 15s; Best Buy always gets at least 150s)")
 	fs.BoolVar(&flags.JSON, "json", false, "Emit structured JSON report on stdout")
 	fs.BoolVar(&flags.Verbose, "verbose", false, "Enable debug diagnostics on stderr")
 

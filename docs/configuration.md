@@ -227,7 +227,7 @@ For each line item on an order, `itemize` resolves a Monarch category in this or
 | :--- | :--- | :--- |
 | `-offline` | `false` | Skip network calls; check config, SQLite, rule syntax, and local credential files/TTLs |
 | `-json` | `false` | Emit structured JSON report on `stdout` |
-| `-timeout dur` | `15s` (`150s` for Best Buy) | Per-check network timeout |
+| `-timeout dur` | `15s` (`150s` for Best Buy) | Per-check network timeout; Best Buy always gets at least `150s` |
 | `-providers list` | all | Check only listed targets (e.g. `monarch,target:default`) |
 | `-exclude list` | none | Skip listed targets |
 

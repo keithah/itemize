@@ -540,3 +540,39 @@ func TestOpen_InitialSave(t *testing.T) {
 	_, err := open(context.Background(), opts, accept, (&fakeBrowser{url: "about:blank", noReply: true}).launch)
 	require.ErrorIs(t, err, errLoad, "the browser may no longer take requests")
 }
+
+// Two runs at once would share one browser profile, and the browser hands a
+// second start to the window that is already open. The second run must say why.
+func TestOpen_SecondRunWhileOneIsOpenIsBusy(t *testing.T) {
+	opts := testOptions(t)
+	saveSession(t, opts)
+	first := &fakeBrowser{url: "about:blank", fetch: `{"status":200,"path":"/gateway/graphql","body":"{}"}`}
+	p, err := open(context.Background(), opts, accept, first.launch)
+	require.NoError(t, err)
+
+	second := &fakeBrowser{url: "about:blank"}
+	_, err = open(context.Background(), opts, accept, second.launch)
+	require.ErrorIs(t, err, ErrBusy)
+	assert.Zero(t, second.launched, "no second browser")
+	err = signIn(context.Background(), opts, io.Discard, accept, second.launch)
+	require.ErrorIs(t, err, ErrBusy)
+	assert.Zero(t, second.launched, "no second browser")
+
+	require.NoError(t, p.Close())
+	third := &fakeBrowser{url: "about:blank", fetch: `{"status":200,"path":"/gateway/graphql","body":"{}"}`}
+	p, err = open(context.Background(), opts, accept, third.launch)
+	require.NoError(t, err, "the lock is released on close")
+	require.NoError(t, p.Close())
+}
+
+func TestOpen_FailedStartReleasesTheLock(t *testing.T) {
+	opts := testOptions(t)
+	saveSession(t, opts)
+	failing := func(string, []string) (*process, error) { return nil, errors.New("no display") }
+	_, err := open(context.Background(), opts, accept, failing)
+	require.ErrorIs(t, err, errStart)
+	f := &fakeBrowser{url: "about:blank", fetch: `{"status":200,"path":"/gateway/graphql","body":"{}"}`}
+	p, err := open(context.Background(), opts, accept, f.launch)
+	require.NoError(t, err)
+	require.NoError(t, p.Close())
+}

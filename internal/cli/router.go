@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/eshaffer321/itemize/internal/adapters/clients"
@@ -149,8 +151,26 @@ func NewRouter(deps RouterDeps) *Router {
 
 // Run executes the CLI entrypoint with explicit arguments and I/O streams.
 // args should exclude the binary name (i.e., pass os.Args[1:]).
+// SIGTERM (from cron, launchd or `timeout`) cancels ctx instead of ending the
+// process, so that cleanup still runs; a run that has not returned within
+// terminateGrace, such as one waiting at a prompt, is then ended. Either way the
+// exit code is 143, as for a process ended by SIGTERM. serve keeps its own
+// graceful shutdown. Ctrl-C keeps its default handling, which also reaches a
+// browser started from the terminal.
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return NewRouter(defaultRouterDeps()).Run(ctx, args, stdin, stdout, stderr)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	router := NewRouter(defaultRouterDeps())
+	if !handlesSIGTERM(args) {
+		return router.Run(ctx, args, stdin, stdout, stderr)
+	}
+	ctx, stop := signalContext(ctx, syscall.SIGTERM)
+	defer stop()
+	done := exitAfterGrace(ctx, terminateGrace, os.Exit)
+	code := router.Run(ctx, args, stdin, stdout, stderr)
+	done()
+	return terminatedExitCode(ctx, code)
 }
 
 // Run dispatches the CLI command in args and returns the process exit code.

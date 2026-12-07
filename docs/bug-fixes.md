@@ -12,6 +12,29 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-07: Best Buy runs could lose a renewed sign-in or fail without saying why
+
+**Description:**
+Found in review of the new Best Buy provider, before it was merged:
+1. An explicit `itemize doctor -timeout` (such as `30s`) replaced Best Buy's 150s limit and cut off its sign-in renewal. On a timeout, doctor also returned without waiting for the check, so the process could exit with the browser still open and the session unsaved.
+2. SIGTERM (cron, launchd, `timeout`) ended `itemize sync`/`itemize bestbuy` at once, skipping the deferred browser close that saves a sign-in renewed during the run.
+3. Two runs at once (such as `itemize doctor` while `itemize serve` syncs) shared one Chrome profile folder. Chrome handed the second start to the open window, and the second run failed with the misleading "close any window left from an earlier run".
+
+**Test Case:**
+- `TestProviderTimeout`, `TestRun_ReportsBestBuyTimeout`, `TestRunProviderCheck_WaitsForCheckToStopAfterTimeout`, `TestRunProviderCheck_GivesUpOnCheckThatNeverStops` (`internal/application/doctor/bestbuy_test.go`)
+- `TestSignalContext_CancelsOnSignal`, `TestSignalContext_StopReleasesTheSignal`, `TestExitAfterGrace_*`, `TestTerminatedExitCode`, `TestHandlesSIGTERM`, `TestTerminateGraceOutlastsDoctorsGrace` (`internal/cli/signals_test.go`)
+- `TestOpen_SecondRunWhileOneIsOpenIsBusy`, `TestOpen_FailedStartReleasesTheLock` (`internal/adapters/providers/bestbuy/browser/browser_test.go`)
+
+**Fix Applied:**
+1. `providerTimeout` gives Best Buy at least 150s, and `runProviderCheck` waits up to `checkStopGrace` (30s) for a timed-out Best Buy check to stop (other checks are still left behind at once).
+2. `cli.Run` turns SIGTERM into context cancellation (`signalContext`). A run that hasn't returned 45s later (`exitAfterGrace`), such as one waiting at an interactive prompt that never reads ctx, is then ended. A second SIGTERM ends it at once. Either way the exit code stays 143. `serve` keeps its own graceful SIGTERM shutdown. Ctrl-C keeps its default handling.
+3. `startPage` takes a non-blocking `flock` on `~/.itemize/bestbuy/lock` and returns `ErrBusy` if another run holds it. The lock is released once the browser has ended.
+
+**Verification:**
+- The new tests failed before the fix and pass under `go test ./... -race` and `go vet ./...`.
+
+---
+
 ### 2026-12-06: Legacy LLM cache rows printed `[cache:llm, ?0.00]` and stayed stuck in review forever
 
 **Description:**

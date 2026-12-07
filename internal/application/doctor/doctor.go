@@ -554,18 +554,25 @@ func validateRuleSemantics(
 	return warnings
 }
 
+// bestBuyTimeout is the least time Best Buy's check gets: it opens a browser and
+// may wait about a minute for Best Buy to renew an older sign-in, which a shorter
+// limit would cut off.
+const bestBuyTimeout = 150 * time.Second
+
+// checkStopGrace is how long Best Buy's check gets to stop after it timed out,
+// so that its browser can close and save the sign-in before doctor exits.
+var checkStopGrace = 30 * time.Second
+
 // providerTimeout returns the requested timeout, or the provider's default if it
-// is zero. Best Buy needs longer: its check opens a browser and may wait for Best
-// Buy to renew an older sign-in.
+// is zero. Best Buy never gets less than bestBuyTimeout.
 func providerTimeout(provider string, requested time.Duration) time.Duration {
-	switch {
-	case requested > 0:
-		return requested
-	case provider == targets.ProviderBestBuy:
-		return 150 * time.Second
-	default:
-		return DefaultTimeout
+	if provider == targets.ProviderBestBuy {
+		return max(requested, bestBuyTimeout)
 	}
+	if requested > 0 {
+		return requested
+	}
+	return DefaultTimeout
 }
 
 func runProviderCheck(
@@ -615,6 +622,14 @@ func runProviderCheck(
 		outcome = ProviderOutcome{
 			Status: StatusFail,
 			Detail: conciseErr(cctx.Err(), timeout),
+		}
+		// Best Buy's check must close its browser to save the sign-in, so it
+		// gets a while to stop. Other checks are left behind at once.
+		if target.Provider == targets.ProviderBestBuy {
+			select {
+			case <-ch:
+			case <-time.After(checkStopGrace):
+			}
 		}
 	}
 	res.Status = outcome.Status
