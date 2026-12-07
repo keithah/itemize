@@ -446,7 +446,7 @@ func (r *Router) Run(ctx context.Context, args []string, stdin io.Reader, stdout
 			return code
 		}
 		return ExitCodeOK
-	case "costco", "walmart", "amazon", "target", "homedepot":
+	case "costco", "walmart", "amazon", "target", "homedepot", "bestbuy":
 		return r.runProvider(ctx, command, rest, stdin, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stdout, "Unknown provider: %s\n", command)
@@ -550,6 +550,9 @@ func (r *Router) captureMultiSyncTelemetry(cfg *config.Config, flags MultiSyncFl
 }
 
 func (r *Router) runProvider(ctx context.Context, providerName string, rest []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if providerName == "bestbuy" && len(rest) > 0 && rest[0] == "setup" {
+		return r.runBestBuySetup(ctx, rest[1:], stdout, stderr)
+	}
 	amazonSetup := providerName == "amazon" && len(rest) > 0 && rest[0] == "setup"
 	amazonReturns := providerName == "amazon" && len(rest) > 0 && rest[0] == "returns"
 	targetSubcommand := ""
@@ -874,7 +877,7 @@ func learnTelemetryTags(flags LearnFlags) map[string]string {
 		"json":          fmt.Sprintf("%t", flags.JSON),
 	}
 	switch p := strings.ToLower(strings.TrimSpace(flags.Provider)); p {
-	case "walmart", "costco", "amazon", "target", "homedepot":
+	case "walmart", "costco", "amazon", "target", "homedepot", "bestbuy":
 		tags["provider"] = p
 	}
 	return tags
@@ -1105,6 +1108,8 @@ func defaultRunProviderSync(
 		provider, err = NewTargetProviderWithContext(ctx, cfg, rootLogger, account)
 	case "homedepot":
 		provider, err = NewHomeDepotProviderWithLogger(cfg, rootLogger)
+	case "bestbuy":
+		provider, err = NewBestBuyProviderWithLogger(cfg, rootLogger)
 	default:
 		return nil, &stagedError{stage: "provider_create", err: fmt.Errorf("unknown provider: %s", providerName)}
 	}

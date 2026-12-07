@@ -63,6 +63,9 @@ func ParseSyncFlags(providerName string, args []string, errOut io.Writer) (SyncF
 			return
 		}
 		_, _ = fmt.Fprintln(errOut, "Usage: itemize <command> [flags]")
+		if providerName == "bestbuy" {
+			_, _ = fmt.Fprintln(errOut, "       itemize bestbuy setup    (sign in first)")
+		}
 		_, _ = fmt.Fprintln(errOut)
 		_, _ = fmt.Fprintln(errOut, "Sync Flags:")
 		fs.PrintDefaults()

@@ -518,3 +518,11 @@ func TestScrubEvent_RedactsHomeDepotOrderIDs(t *testing.T) {
 		assert.Contains(t, got, "not found")
 	}
 }
+
+func TestScrubEvent_RedactsBestBuyOrderIDs(t *testing.T) {
+	for _, id := range []string{"BBY01-100000000001", "bby01-100000000001", "bby-store-1-2-3-010126", "100 2 3003 052026"} {
+		event := &sentry.Event{Exception: []sentry.Exception{{Value: "failed to fetch order " + id + ": cannot sync best buy order: it is a return"}}}
+		got := scrubEvent(event, nil).Exception[0].Value
+		assert.Equal(t, "failed to fetch order [order-id]: cannot sync best buy order: it is a return", got)
+	}
+}

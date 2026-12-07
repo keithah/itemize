@@ -28,6 +28,8 @@ const (
 	ProviderTarget  = "target"
 	// ProviderHomeDepot is the Home Depot provider (single login, cookie replay).
 	ProviderHomeDepot = "homedepot"
+	// ProviderBestBuy is the Best Buy provider (single login, read in a browser).
+	ProviderBestBuy = "bestbuy"
 
 	CoreStorage     = "storage"
 	CoreMonarch     = "monarch"
@@ -43,6 +45,7 @@ var AllProviders = []string{
 	ProviderAmazon,
 	ProviderTarget,
 	ProviderHomeDepot,
+	ProviderBestBuy,
 }
 
 // AllCoreChecks defines the deterministic display order for core doctor checks.
@@ -121,6 +124,8 @@ type Discovery struct {
 	TargetAccountHas func(account string) (bool, string)
 	HasHomeDepot     bool
 	HomeDepotDetail  string
+	HasBestBuy       bool
+	BestBuyDetail    string
 }
 
 // Target represents one concrete provider (and optional account) to check or sync.
@@ -336,6 +341,27 @@ func Resolve(
 				Explicit:           explicitProvider,
 				Configured:         disc.HasHomeDepot,
 				UnconfiguredDetail: detailIfFalse(disc.HasHomeDepot, detail),
+			})
+
+		case ProviderBestBuy:
+			detail := defaultDetail(disc.BestBuyDetail, "~/.itemize/bestbuy/session.json not found")
+			if !disc.HasBestBuy && !explicitProvider {
+				skipped = append(skipped, SkippedTarget{
+					Provider:    provider,
+					DisplayName: ProviderTitle(provider),
+					Reason:      SkipNotConfigured,
+					Detail:      detail,
+				})
+				continue
+			}
+			runnable = append(runnable, Target{
+				Provider:           provider,
+				DisplayName:        ProviderTitle(provider),
+				LookbackDays:       lookbackDays,
+				MaxOrders:          maxOrders,
+				Explicit:           explicitProvider,
+				Configured:         disc.HasBestBuy,
+				UnconfiguredDetail: detailIfFalse(disc.HasBestBuy, detail),
 			})
 
 		case ProviderAmazon:
@@ -586,6 +612,8 @@ func isProviderEnabled(cfg *config.Config, provider string) bool {
 		return cfg.Providers.Target.IsEnabled()
 	case ProviderHomeDepot:
 		return cfg.Providers.HomeDepot.IsEnabled()
+	case ProviderBestBuy:
+		return cfg.Providers.BestBuy.IsEnabled()
 	default:
 		return false
 	}
@@ -609,6 +637,9 @@ func resolveLimits(cfg *config.Config, provider string, daysOverride, maxOverrid
 	case ProviderHomeDepot:
 		days = cfg.Providers.HomeDepot.LookbackDays
 		maxOrders = cfg.Providers.HomeDepot.MaxOrders
+	case ProviderBestBuy:
+		days = cfg.Providers.BestBuy.LookbackDays
+		maxOrders = cfg.Providers.BestBuy.MaxOrders
 	}
 	if days <= 0 {
 		days = DefaultLookbackDays
@@ -635,6 +666,8 @@ func ProviderTitle(provider string) string {
 		return "Target"
 	case ProviderHomeDepot:
 		return "Home Depot"
+	case ProviderBestBuy:
+		return "Best Buy"
 	default:
 		return provider
 	}
@@ -689,6 +722,8 @@ func FixCommand(provider, account, cookieFile string) string {
 			return "re-export Home Depot browser cookies to the configured cookie_file (see docs/homedepot-specifics.md)"
 		}
 		return "export Home Depot browser cookies to ~/.homedepot-api/cookies.json (see docs/homedepot-specifics.md)"
+	case ProviderBestBuy:
+		return "itemize bestbuy setup"
 	default:
 		return ""
 	}

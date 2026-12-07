@@ -82,13 +82,15 @@ func TestResolve_ZeroConfigDiscoveryAndSkips(t *testing.T) {
 	assert.Equal(t, "Amazon (wife)", runnable[2].DisplayName)
 	assert.Equal(t, "wife", runnable[2].Account)
 
-	require.Len(t, skipped, 3)
+	require.Len(t, skipped, 4)
 	assert.Equal(t, ProviderWalmart, skipped[0].Provider)
 	assert.Equal(t, SkipDisabled, skipped[0].Reason)
 	assert.Equal(t, ProviderTarget, skipped[1].Provider)
 	assert.Equal(t, SkipNotConfigured, skipped[1].Reason)
 	assert.Equal(t, ProviderHomeDepot, skipped[2].Provider)
 	assert.Equal(t, SkipNotConfigured, skipped[2].Reason)
+	assert.Equal(t, ProviderBestBuy, skipped[3].Provider)
+	assert.Equal(t, SkipNotConfigured, skipped[3].Reason)
 }
 
 func TestResolve_ExplicitTargetsAndConfigPrecedence(t *testing.T) {
@@ -121,8 +123,8 @@ func TestResolve_ExplicitTargetsAndConfigPrecedence(t *testing.T) {
 	assert.Equal(t, "Target (default)", runnable[2].DisplayName)
 	assert.True(t, runnable[2].Configured)
 
-	// Costco, Walmart, and Home Depot were unconfigured and not explicit -> skipped
-	require.Len(t, skipped, 3)
+	// Costco, Walmart, Home Depot, and Best Buy were unconfigured and not explicit -> skipped
+	require.Len(t, skipped, 4)
 	assert.Equal(t, ProviderCostco, skipped[0].Provider)
 	assert.Equal(t, SkipNotConfigured, skipped[0].Reason)
 }
@@ -190,9 +192,10 @@ func TestResolve_CookieFileAndAccountNameAndDisplayAccount(t *testing.T) {
 	assert.Equal(t, "default", runnable[1].DisplayAccount())
 	assert.Equal(t, "Target (partner)", runnable[2].DisplayName)
 	assert.Equal(t, "partner", runnable[2].DisplayAccount())
-	require.Len(t, skipped, 2)
+	require.Len(t, skipped, 3)
 	assert.Equal(t, ProviderCostco, skipped[0].Provider)
 	assert.Equal(t, ProviderHomeDepot, skipped[1].Provider)
+	assert.Equal(t, ProviderBestBuy, skipped[2].Provider)
 
 	// Invalid account name in config.yaml returns error
 	badCfg := &config.Config{}

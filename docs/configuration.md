@@ -116,7 +116,7 @@ categorizer:
     - contains: "dog food"
       category: "Pets"
     - exact: "KS BATH TISSUE"
-      provider: "costco"                # optional retailer filter: walmart | costco | amazon | target | homedepot
+      provider: "costco"                # optional retailer filter: walmart | costco | amazon | target | homedepot | bestbuy
       category: "Household"
     - regex: "(?i)cat litter"
       category: "Pets"
@@ -179,8 +179,9 @@ For each line item on an order, `itemize` resolves a Monarch category in this or
 | Command | Description |
 | :--- | :--- |
 | `itemize sync [flags]` | Sync all enabled and configured providers and discovered accounts |
-| `itemize <walmart\|costco\|amazon\|target\|homedepot> [flags]` | Sync a single retailer (`amazon <acct>` is shorthand for `amazon -account <acct>`) |
+| `itemize <walmart\|costco\|amazon\|target\|homedepot\|bestbuy> [flags]` | Sync a single retailer (`amazon <acct>` is shorthand for `amazon -account <acct>`) |
 | `itemize doctor [flags]` | Validate SQLite, `MONARCH_COOKIE`, LLM key, rules, and retailer sessions |
+| `itemize bestbuy setup` | Open a browser for sign-in to Best Buy and save it in `~/.itemize/bestbuy` |
 | `itemize amazon setup -account <name>` | Create `~/.itemize/amazon/<name>`, open Chromium for sign-in, and save cookies |
 | `itemize amazon returns -account <name>` | Print Amazon's return/refund ledger as JSON (does not write to Monarch) |
 | `itemize target set-session -account <name>` | Save a `target.com` session from a DevTools `Copy as cURL` piped on `stdin` |
@@ -215,7 +216,7 @@ For each line item on an order, `itemize` resolves a Monarch category in this or
 | `-providers list` | all | `sync`, `doctor` | Comma-separated filter (e.g. `costco,amazon:wife`; `doctor` also accepts `monarch`) |
 | `-exclude list` | none | `sync`, `doctor` | Comma-separated targets to skip (e.g. `walmart,amazon:old`) |
 | `-fail-fast` | `false` | `sync` | Abort multi-target `itemize sync` on the first target failure |
-| `-order-id string` | `""` | `amazon`, `target`, `costco`, `homedepot` | Process a single order ID (`costco` supports warehouse receipt barcodes only; not supported on `walmart`) |
+| `-order-id string` | `""` | `amazon`, `target`, `costco`, `homedepot`, `bestbuy` | Process a single order ID (`costco` supports warehouse receipt barcodes only; not supported on `walmart`) |
 | `-account string` | `""` | `amazon`, `target` | Select named account (`target` defaults to `default`) |
 | `-cookie-file string` | `""` | `amazon`, `homedepot` | Use an explicit cookie file path |
 | `-list-accounts` | `false` | `amazon` | List saved Amazon cookie accounts and exit |
@@ -226,7 +227,7 @@ For each line item on an order, `itemize` resolves a Monarch category in this or
 | :--- | :--- | :--- |
 | `-offline` | `false` | Skip network calls; check config, SQLite, rule syntax, and local credential files/TTLs |
 | `-json` | `false` | Emit structured JSON report on `stdout` |
-| `-timeout dur` | `15s` | Per-check network timeout |
+| `-timeout dur` | `15s` (`150s` for Best Buy) | Per-check network timeout |
 | `-providers list` | all | Check only listed targets (e.g. `monarch,target:default`) |
 | `-exclude list` | none | Skip listed targets |
 
@@ -333,7 +334,7 @@ itemize serve -port 8080
 **Sent:**
 - Release version and build environment (`dev` vs `release`)
 - Commands run (`sync`, single-provider sync, `serve`, first `/api/*` route group per server process, online `doctor` with `-json` and `ok`/`warn`/`failed`/`skipped` counts, and `learn` with `-dry-run`/`-yes`/`-include-multi-item` and allowlisted provider filter)
-- Provider (`walmart`, `costco`, `amazon`, `target`, `homedepot`), invocation mode (`sync` vs `single`), and LLM backend (`openai` / `openai-decisions` / `chatgpt` / `openrouter` / `anthropic` / `gemini` / `claude-cli` / `ollama` / `lmstudio`)
+- Provider (`walmart`, `costco`, `amazon`, `target`, `homedepot`, `bestbuy`), invocation mode (`sync` vs `single`), and LLM backend (`openai` / `openai-decisions` / `chatgpt` / `openrouter` / `anthropic` / `gemini` / `claude-cli` / `ollama` / `lmstudio`)
 - Sync feature/config flags: `dry_run`, `force`, `interactive`, `review_low`, `quit`, `cache_enabled`, `has_rules`, `has_sync_tag`, `has_owner`, and numeric `lookback_days` / `max_orders`
 - Outcome and categorization-source counts: `processed`, `pending`, `skipped`, `refunds_processed`, `refunds_skipped`, `errors`, `source_llm`, `source_cache`, `source_rules`, `source_user`, `source_low_confidence`
 - Classified error kind (`monarch_auth`, `provider_auth`, `config`, `canceled`, `unexpected`) and scrubbed error message when a command fails

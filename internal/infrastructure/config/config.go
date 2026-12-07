@@ -177,6 +177,7 @@ type ProvidersConfig struct {
 	Amazon    AmazonConfig    `yaml:"amazon"`
 	Target    TargetConfig    `yaml:"target"`
 	HomeDepot HomeDepotConfig `yaml:"homedepot"`
+	BestBuy   BestBuyConfig   `yaml:"bestbuy"`
 }
 
 // WalmartConfig holds Walmart-specific settings
@@ -293,6 +294,37 @@ func (c HomeDepotConfig) RateLimitDuration() (time.Duration, error) {
 	d, err := time.ParseDuration(raw)
 	if err != nil || d < 0 {
 		return 0, fmt.Errorf("invalid providers.homedepot.rate_limit %q: use a duration such as 1s or 500ms", raw)
+	}
+	return d, nil
+}
+
+// BestBuyConfig holds Best Buy-specific settings. `itemize bestbuy setup` saves
+// the sign-in in ~/.itemize/bestbuy. Enabled, LookbackDays, and MaxOrders apply
+// to `itemize sync`; RateLimit is the pause between requests.
+type BestBuyConfig struct {
+	Enabled      *bool  `yaml:"enabled"`
+	RateLimit    string `yaml:"rate_limit"`
+	LookbackDays int    `yaml:"lookback_days"`
+	MaxOrders    int    `yaml:"max_orders"`
+	BrowserPath  string `yaml:"browser_path"`    // Optional Chromium-based browser program
+	Owner        string `yaml:"owner,omitempty"` // Optional Monarch owner for Best Buy orders
+}
+
+// IsEnabled reports whether Best Buy is enabled, defaulting to true when omitted.
+func (c BestBuyConfig) IsEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
+// RateLimitDuration parses RateLimit. Empty returns 0, meaning the provider
+// default.
+func (c BestBuyConfig) RateLimitDuration() (time.Duration, error) {
+	raw := strings.TrimSpace(c.RateLimit)
+	if raw == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid providers.bestbuy.rate_limit %q: use a duration such as 1s or 500ms", raw)
 	}
 	return d, nil
 }
@@ -475,6 +507,11 @@ func LoadFromEnv() *Config {
 				LookbackDays: getEnvInt("HOMEDEPOT_LOOKBACK_DAYS", 14),
 				MaxOrders:    getEnvInt("HOMEDEPOT_MAX_ORDERS", 0),
 				CookieFile:   getEnv("HOMEDEPOT_COOKIE_FILE", ""),
+			},
+			BestBuy: BestBuyConfig{
+				Enabled:      boolPtr(true),
+				LookbackDays: getEnvInt("BESTBUY_LOOKBACK_DAYS", 14),
+				MaxOrders:    getEnvInt("BESTBUY_MAX_ORDERS", 0),
 			},
 		},
 		Observability: ObservabilityConfig{
@@ -766,6 +803,8 @@ func (c *Config) ResolveOwner(provider, account string) string {
 		return strings.TrimSpace(c.Providers.Costco.Owner)
 	case "homedepot":
 		return strings.TrimSpace(c.Providers.HomeDepot.Owner)
+	case "bestbuy":
+		return strings.TrimSpace(c.Providers.BestBuy.Owner)
 	default:
 		return ""
 	}
@@ -794,6 +833,9 @@ func (c *Config) ConfiguredOwners() []OwnerConfigEntry {
 	entries = appendSortedAccountOwners(entries, "target", c.Providers.Target.AccountOwners)
 	if owner := strings.TrimSpace(c.Providers.HomeDepot.Owner); owner != "" {
 		entries = append(entries, OwnerConfigEntry{Provider: "homedepot", Owner: owner})
+	}
+	if owner := strings.TrimSpace(c.Providers.BestBuy.Owner); owner != "" {
+		entries = append(entries, OwnerConfigEntry{Provider: "bestbuy", Owner: owner})
 	}
 	return entries
 }

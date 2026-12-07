@@ -41,12 +41,14 @@ type Options struct {
 
 // CheckResult is a single ordered diagnostic result in a doctor report.
 type CheckResult struct {
-	Group      string `json:"group"`
-	Key        string `json:"key"`
-	Name       string `json:"name"`
-	Status     Status `json:"status"`
-	Detail     string `json:"detail"`
-	Fix        string `json:"fix,omitempty"`
+	Group  string `json:"group"`
+	Key    string `json:"key"`
+	Name   string `json:"name"`
+	Status Status `json:"status"`
+	Detail string `json:"detail"`
+	Fix    string `json:"fix,omitempty"`
+	// Timeout is set if it differs from the report's.
+	Timeout    string `json:"timeout,omitempty"`
 	DurationMs int64  `json:"duration_ms"`
 }
 
@@ -222,7 +224,12 @@ func Run(ctx context.Context, cfg *config.Config, deps Deps, opts Options) (Repo
 			t := target
 			tasks = append(tasks, scheduledCheck{
 				run: func() CheckResult {
-					return runProviderCheck(ctx, cfg, deps, t, opts.Offline, timeout)
+					own := providerTimeout(t.Provider, opts.Timeout)
+					res := runProviderCheck(ctx, cfg, deps, t, opts.Offline, own)
+					if own != timeout {
+						res.Timeout = own.String()
+					}
+					return res
 				},
 			})
 		}
@@ -517,6 +524,7 @@ func validateRuleSemantics(
 		targets.ProviderAmazon:    true,
 		targets.ProviderTarget:    true,
 		targets.ProviderHomeDepot: true,
+		targets.ProviderBestBuy:   true,
 	}
 	for i, r := range rules {
 		p := strings.ToLower(strings.TrimSpace(r.Provider))
@@ -544,6 +552,20 @@ func validateRuleSemantics(
 		}
 	}
 	return warnings
+}
+
+// providerTimeout returns the requested timeout, or the provider's default if it
+// is zero. Best Buy needs longer: its check opens a browser and may wait for Best
+// Buy to renew an older sign-in.
+func providerTimeout(provider string, requested time.Duration) time.Duration {
+	switch {
+	case requested > 0:
+		return requested
+	case provider == targets.ProviderBestBuy:
+		return 150 * time.Second
+	default:
+		return DefaultTimeout
+	}
 }
 
 func runProviderCheck(
@@ -598,7 +620,8 @@ func runProviderCheck(
 	res.Status = outcome.Status
 	res.Detail = outcome.Detail
 	res.Fix = outcome.Fix
-	if res.Status == StatusFail && res.Fix == "" {
+	// Best Buy's checker leaves Fix empty if a new sign-in would not help.
+	if res.Status == StatusFail && res.Fix == "" && target.Provider != targets.ProviderBestBuy {
 		res.Fix = targets.FixCommand(target.Provider, target.Account, fixCookieFile(cfg, target.Provider))
 	}
 	res.DurationMs = time.Since(started).Milliseconds()
