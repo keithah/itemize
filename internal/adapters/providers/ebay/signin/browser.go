@@ -1,6 +1,7 @@
 package signin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -74,6 +76,40 @@ func browserCandidates(goos string) []string {
 		}
 	}
 	return candidates
+}
+
+var snapScript = regexp.MustCompile(`/snap/bin/([a-z0-9-]+)`)
+
+// snapName returns the name of the Snap package that provides the program, or
+// "" if it is not from a Snap. Ubuntu's chromium-browser is a script that
+// starts the Snap.
+func snapName(path string) string {
+	if m := snapScript.FindStringSubmatch(path); m != nil {
+		return m[1]
+	}
+	f, err := os.Open(path) // #nosec G304 -- the browser that is about to run
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	script, err := io.ReadAll(io.LimitReader(f, 4096))
+	if err != nil || !bytes.HasPrefix(script, []byte("#!")) {
+		return ""
+	}
+	if m := snapScript.FindSubmatch(script); m != nil {
+		return string(m[1])
+	}
+	return ""
+}
+
+// browserProfileDir returns the profile directory that the browser can use. A
+// Snap cannot open hidden directories in the home directory, so it gets one in
+// its own data directory.
+func browserProfileDir(path, home, profileDir string) string {
+	if name := snapName(path); name != "" {
+		return filepath.Join(home, "snap", name, "common", "itemize-ebay-profile")
+	}
+	return profileDir
 }
 
 func browserArgs(profileDir string) []string {

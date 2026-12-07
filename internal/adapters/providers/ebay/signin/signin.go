@@ -42,7 +42,8 @@ type Options struct {
 	// Edge, or Chromium.
 	BrowserPath string
 	// ProfileDir is the browser's own profile. It is created if missing and
-	// kept, so a later run can reuse the sign-in.
+	// kept, so a later run can reuse the sign-in. A browser from a Snap uses a
+	// profile in the Snap's data directory instead.
 	ProfileDir string
 	// CookieFile is replaced only after eBay has accepted the new cookies.
 	CookieFile string
@@ -61,6 +62,13 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	opts.BrowserPath = path
+	if runtime.GOOS == "linux" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("resolve home directory: %w", err)
+		}
+		opts.ProfileDir = browserProfileDir(path, home, opts.ProfileDir)
+	}
 	return (&flow{Options: opts, launch: launchBrowser}).run(ctx)
 }
 

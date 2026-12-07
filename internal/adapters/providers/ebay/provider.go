@@ -32,6 +32,9 @@ const (
 	defaultRateLimit = 2 * time.Second
 	// maxDetailAttempts bounds retries of a rate-limited detail request.
 	maxDetailAttempts = 3
+	// maxUnreadableInRow is how many unreadable orders in a row mean that eBay
+	// blocks the session or changed its pages.
+	maxUnreadableInRow = 3
 )
 
 var (
@@ -95,10 +98,18 @@ func (p *Provider) DisplayName() string { return "eBay" }
 // Failures that affect every request (sign-in, bot check, daily limit,
 // throttling that outlasts retries, network or server outage, cancellation)
 // abort the fetch. An order that eBay cannot find or that cannot be read is
-// skipped with a warning. If no order is usable, FetchOrders returns an error
-// so that a changed page is not reported as an empty success, unless the only
-// failure is one order that is missing or unsupported. Returned errors are
-// sanitized (see SanitizeError).
+// skipped with a warning.
+//
+// FetchOrders still returns an error when such failures suggest that eBay
+// blocks the session or changed its pages, so that this is not reported as
+// success:
+//   - Several orders in a row could not be read.
+//   - The last order could not be read, and eBay then fails a health check.
+//   - No order is usable and one could not be read.
+//   - eBay could not find several orders that it lists, and no other order
+//     could be read.
+//
+// Returned errors are sanitized (see SanitizeError).
 func (p *Provider) FetchOrders(ctx context.Context, opts providers.FetchOptions) ([]providers.Order, error) {
 	if p.client == nil {
 		return nil, errNoClient
@@ -115,8 +126,14 @@ func (p *Provider) FetchOrders(ctx context.Context, opts providers.FetchOptions)
 
 	orders := make([]providers.Order, 0, len(summaries))
 	seen := make(map[string]bool, len(summaries))
-	attempted, failed, unreadable := 0, 0, 0
+	var attempted, failed, unreadable, unreadableInRow, notFound int
 	var lastFailure error
+	addUnreadable := func(err error) {
+		failed++
+		unreadable++
+		unreadableInRow++
+		lastFailure = err
+	}
 	for _, summary := range summaries {
 		if opts.MaxOrders > 0 && len(orders) >= opts.MaxOrders {
 			break
@@ -148,29 +165,49 @@ func (p *Provider) FetchOrders(ctx context.Context, opts providers.FetchOptions)
 		switch {
 		case err == nil:
 			orders = append(orders, order)
+			unreadableInRow = 0
 		case errors.As(err, &skip):
 			p.logger.Log(ctx, skip.level, "skipping ebay order",
 				slog.String("order_id", summary.ID), slog.String("reason", skip.reason))
 			if skip.unreadable {
-				failed++
-				unreadable++
-				lastFailure = err
+				addUnreadable(err)
+			} else {
+				unreadableInRow = 0
 			}
 		case errors.As(err, &ebayErr) && ebayErr.isolated():
 			p.logger.Warn("failed to fetch ebay order details, skipping",
 				slog.String("order_id", summary.ID), slog.String("error", err.Error()))
-			failed++
-			if !ebayErr.explainsOneOrder() {
-				unreadable++
+			switch ebayErr.Kind {
+			case ErrorKindNotFound:
+				failed++
+				notFound++
+				lastFailure = err
+			case ErrorKindUnsupported:
+				failed++
+				unreadableInRow = 0
+			default:
+				addUnreadable(err)
 			}
-			lastFailure = err
 		default:
 			return nil, fmt.Errorf("failed to fetch ebay order details: %w", err)
 		}
+		if unreadableInRow >= maxUnreadableInRow {
+			return nil, fmt.Errorf("could not read %d ebay orders in a row: %w", unreadableInRow, lastFailure)
+		}
 	}
 
-	if len(orders) == 0 && (unreadable > 0 || failed > 1) {
+	if len(orders) == 0 && (unreadable > 0 || (notFound > 1 && notFound == attempted)) {
 		return nil, fmt.Errorf("failed to fetch any ebay order details (%d skipped): %w", failed, lastFailure)
+	}
+	// An order read after an unreadable one shows that eBay still answers. The
+	// last order has none after it.
+	if unreadableInRow > 0 {
+		if err := p.sleep(ctx, p.rateLimit); err != nil {
+			return nil, fmt.Errorf("ebay order fetch interrupted: %w", SanitizeError(err))
+		}
+		if err := p.HealthCheck(ctx); err != nil {
+			return nil, err
+		}
 	}
 	p.logger.Info("fetched orders", slog.Int("total", len(orders)), slog.Int("failed", failed))
 	return orders, nil
@@ -230,6 +267,8 @@ func checkOrder(d ebaygo.OrderDetail) *skipError {
 		return &skipError{reason: "the order was partially refunded, so it must be split by hand", level: slog.LevelWarn}
 	case charged <= 0:
 		return &skipError{reason: "nothing was charged for the order", level: slog.LevelDebug}
+	case charged < int64(len(d.Items)):
+		return &skipError{reason: "the order cost less than a cent per item, so it cannot be split", level: slog.LevelWarn}
 	case len(d.Items) == 0:
 		return &skipError{reason: "ebay returned no items for the order", level: slog.LevelWarn, unreadable: true}
 	}

@@ -146,3 +146,23 @@ func TestCheckPlatform(t *testing.T) {
 	require.NoError(t, checkPlatform("linux"))
 	require.ErrorContains(t, checkPlatform("windows"), "docs/ebay-specifics.md")
 }
+
+func TestBrowserProfileDir(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		return path
+	}
+	const usual = "/home/me/.itemize/ebay/browser-profile"
+	const snap = "/home/me/snap/chromium/common/itemize-ebay-profile"
+	for path, want := range map[string]string{
+		"/snap/bin/chromium": snap,
+		write("chromium-browser", "#!/bin/sh\nexec /snap/bin/chromium \"$@\"\n"): snap,
+		write("google-chrome", "#!/bin/bash\nexec /opt/google/chrome/chrome\n"):  usual,
+		write("binary", "\x7fELF /snap/bin/chromium"):                            usual,
+		filepath.Join(dir, "missing"):                                            usual,
+	} {
+		assert.Equal(t, want, browserProfileDir(path, "/home/me", usual), path)
+	}
+}

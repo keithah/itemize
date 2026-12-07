@@ -12,7 +12,7 @@ itemize ebay setup
 
 This works on macOS and Linux with Google Chrome, Microsoft Edge, or Chromium installed. For Windows, see [Create the cookie file by hand](#create-the-cookie-file-by-hand).
 
-1. itemize opens a browser window on your eBay purchases page. The window uses its own profile in `~/.itemize/ebay/browser-profile`, not your normal browser profile.
+1. itemize opens a browser window on your eBay purchases page. The window uses its own profile in `~/.itemize/ebay/browser-profile`, not your normal browser profile. For a browser from a Linux Snap, such as Ubuntu's Chromium, the profile is in `~/snap/<name>/common/itemize-ebay-profile`, because a Snap cannot open hidden folders in your home directory.
 2. Sign in there, and tick "Stay signed in" if eBay offers it. If eBay shows a CAPTCHA, complete it. You sign in on eBay's own page, and itemize never sees your password.
 3. When your purchases load, itemize copies the window's eBay cookies, checks them with one request to eBay, saves them to `~/.ebay-api/cookies.json`, and closes the window.
 
@@ -84,17 +84,23 @@ Or env vars: `EBAY_COOKIE_FILE` (used when `cookie_file` is empty), and, when th
 ## How it works
 
 1. itemize lists the purchases in the lookback window, then loads one order page for each. Only the order page has the tax, shipping, discounts, and the amount charged.
-2. A discount is spread over the items in proportion to their prices. If an order is split, its shipping cost goes to the largest category.
+2. A discount is spread over the items in proportion to their prices. If an order is split, its shipping cost goes to the largest category. If a discount pays for the items, the shipping and tax that you still paid are divided between them instead. A free item in a paid order counts as one cent, so that no category gets a split of zero.
 3. The order is matched by amount and date to a Monarch transaction whose merchant name contains "eBay", ignoring case. If your bank's name for the merchant does not, rename it in Monarch.
 
 ## Orders that are skipped
 
 - **Refunded and partly refunded orders.** Split a partly refunded order by hand.
 - **Orders whose amounts do not add up**, for example because of a gift card line that itemize does not recognize. These are skipped with a warning.
+- **Orders that cost less than a cent per item.**
 - **Orders that are not in US dollars.**
 - **Canceled orders** and orders with nothing charged.
 
-If no order in the window can be used, the sync fails instead when itemize could not read an order page, or when two or more orders do not add up or cannot be found. eBay has then probably changed its pages.
+An order page that itemize cannot read is also skipped with a warning. The sync fails instead when eBay seems to block the session or to have changed its pages:
+
+- Three orders in a row could not be read.
+- The last order could not be read, and eBay then rejects a request for the purchase list.
+- No order in the window can be used, and at least one could not be read.
+- The window has two or more orders, and eBay cannot find any of them.
 
 Skipped orders are not marked as processed. Use `-verbose` to see every reason.
 
@@ -115,4 +121,5 @@ eBay limits order pages to roughly a few hundred a day. Another project reported
 | `ebay daily page limit reached` | Try again tomorrow with a shorter `-days` window or a `-max` cap. |
 | `ebay rate-limited the request` | Wait, or raise `providers.ebay.rate_limit`. |
 | `ebay returned data that itemize cannot read` | eBay probably changed the page. File an issue without personal data. |
+| `could not read 3 ebay orders in a row` | Open an order on ebay.com in a browser and complete any check that eBay shows. If orders look normal there, file an issue without personal data. |
 | `the order's amounts do not add up` | Split the order by hand. If it affects every order, file an issue without personal data. |

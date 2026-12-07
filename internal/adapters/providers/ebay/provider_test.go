@@ -30,6 +30,7 @@ type fakeClient struct {
 	details    map[string]ebaygo.OrderDetail
 	errs       map[string][]error // consumed one per call
 	healthErr  error
+	checks     int
 	requested  []string
 	start, end time.Time
 }
@@ -48,7 +49,10 @@ func (f *fakeClient) GetOrder(_ context.Context, id string) (ebaygo.OrderDetail,
 	return f.details[id], nil
 }
 
-func (f *fakeClient) HealthCheck(context.Context) error { return f.healthErr }
+func (f *fakeClient) HealthCheck(context.Context) error {
+	f.checks++
+	return f.healthErr
+}
 
 // newFake returns a client with one good order per ID, all placed on March 4.
 func newFake(ids ...string) *fakeClient {
@@ -203,6 +207,7 @@ func TestUnsyncableOrders(t *testing.T) {
 		{"uncharged", func(d *ebaygo.OrderDetail) { d.OrderTotal = 0 }, "nothing was charged", "DEBUG"},
 		{"not USD", func(d *ebaygo.OrderDetail) { d.Currency = "CAD" }, "not in US dollars", "WARN"},
 		{"currency unknown", func(d *ebaygo.OrderDetail) { d.Currency = "" }, "not in US dollars", "WARN"},
+		{"less than a cent per item", func(d *ebaygo.OrderDetail) { d.OrderTotal = 0.01 }, "less than a cent per item", "WARN"},
 		{"no items", func(d *ebaygo.OrderDetail) { d.Items = nil }, "no items", "WARN"},
 	}
 	for _, tt := range tests {
@@ -243,13 +248,13 @@ func TestFetchOrdersAllDetailsFail(t *testing.T) {
 	f.edit(id2, func(d *ebaygo.OrderDetail) { d.Items = nil })
 	f.summaries[2].ID = "malformed"
 	orders, err := newHarness(f).FetchOrders(context.Background(), march)
-	require.ErrorContains(t, err, "failed to fetch any ebay order details (3 skipped)")
+	require.ErrorContains(t, err, "could not read 3 ebay orders in a row")
 	assert.Nil(t, orders)
 	assert.NotContains(t, f.requested, "malformed")
 }
 
 // With no usable order, a fault must not look like an empty success, even
-// beside a refunded order. One order that itemize does not support is no fault.
+// beside a refunded order. Orders that itemize does not support are no fault.
 func TestFetchOrdersNoUsableOrders(t *testing.T) {
 	unexpected, unsupported, notFound := ebaygo.ErrUnexpectedResponse, ebaygo.ErrUnsupportedOrder, ebaygo.ErrOrderNotFound
 	tests := []struct {
@@ -264,8 +269,11 @@ func TestFetchOrdersNoUsableOrders(t *testing.T) {
 		{"one unsupported", []error{unsupported}, ""},
 		{"one not found", []error{notFound}, ""},
 		{"one unsupported beside refunded", []error{unsupported, nil}, ""},
-		{"several unsupported", []error{unsupported, unsupported}, "(2 skipped)"},
-		{"unsupported and not found", []error{unsupported, notFound, nil}, "(2 skipped)"},
+		{"several unsupported", []error{unsupported, unsupported}, ""},
+		{"several unsupported beside refunded", []error{unsupported, unsupported, nil}, ""},
+		{"several not found", []error{notFound, notFound}, "(2 skipped)"},
+		{"several not found beside refunded", []error{notFound, notFound, nil}, ""},
+		{"several not found beside unsupported", []error{notFound, notFound, unsupported}, ""},
 		{"one unsupported and one unreadable", []error{unsupported, unexpected}, "(2 skipped)"},
 	}
 	for _, tt := range tests {
@@ -287,6 +295,52 @@ func TestFetchOrdersNoUsableOrders(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A block that itemize does not recognize looks like a run of unreadable orders.
+func TestFetchOrdersUnrecognizedBlock(t *testing.T) {
+	const id4, id5 = "00-00000-00004", "00-00000-00005"
+	bad := func(f *fakeClient, ids ...string) *fakeClient {
+		for _, id := range ids {
+			f.errs[id] = []error{ebaygo.ErrUnexpectedResponse}
+		}
+		return f
+	}
+
+	t.Run("three in a row abort", func(t *testing.T) {
+		f := bad(newFake(id1, id2, id3, id4, id5), id2, id3, id4, id5)
+		_, err := newHarness(f).FetchOrders(context.Background(), march)
+		require.ErrorContains(t, err, "could not read 3 ebay orders in a row")
+		assert.Equal(t, []string{id1, id2, id3, id4}, f.requested)
+	})
+	t.Run("a readable order resets the count", func(t *testing.T) {
+		f := bad(newFake(id1, id2, id3, id4, id5), id1, id2, id4)
+		orders, err := newHarness(f).FetchOrders(context.Background(), march)
+		require.NoError(t, err)
+		assert.Equal(t, []string{id3, id5}, orderIDs(orders))
+		assert.Zero(t, f.checks)
+	})
+	t.Run("so does an unsupported one", func(t *testing.T) {
+		f := bad(newFake(id1, id2, id3, id4, id5), id2, id3, id5)
+		f.errs[id4] = []error{ebaygo.ErrUnsupportedOrder}
+		_, err := newHarness(f).FetchOrders(context.Background(), march)
+		require.NoError(t, err)
+	})
+	t.Run("last order unreadable and eBay still answers", func(t *testing.T) {
+		f := bad(newFake(id1, id2), id2)
+		h := newHarness(f)
+		orders, err := h.FetchOrders(context.Background(), march)
+		require.NoError(t, err)
+		assert.Equal(t, []string{id1}, orderIDs(orders))
+		assert.Equal(t, 1, f.checks)
+		assert.Len(t, h.sleeps, 2, "the check is paced like an order request")
+	})
+	t.Run("last order unreadable and eBay blocks", func(t *testing.T) {
+		f := bad(newFake(id1, id2), id2)
+		f.healthErr = ebaygo.ErrCaptcha
+		_, err := newHarness(f).FetchOrders(context.Background(), march)
+		require.ErrorContains(t, err, "bot check")
+	})
 }
 
 func TestFetchOrdersSystemicFailuresAbort(t *testing.T) {

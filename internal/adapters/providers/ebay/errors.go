@@ -62,13 +62,6 @@ func (e *Error) isolated() bool {
 	}
 }
 
-// explainsOneOrder reports whether the failure is plausible for a single odd
-// order. Any other isolated failure suggests that itemize can no longer read
-// eBay's pages.
-func (e *Error) explainsOneOrder() bool {
-	return e.Kind == ErrorKindNotFound || e.Kind == ErrorKindUnsupported
-}
-
 // SanitizeError converts any error from ebay-go into an *Error. It returns nil
 // for nil and passes an existing *Error through unchanged.
 func SanitizeError(err error) error {
@@ -103,7 +96,7 @@ func sanitize(err error) *Error {
 	case errors.Is(err, ebaygo.ErrUnexpectedResponse):
 		return &Error{Kind: ErrorKindUnexpected, msg: "ebay returned data that itemize cannot read; the page may have changed"}
 	case errors.Is(err, ebaygo.ErrUnsupportedOrder):
-		return &Error{Kind: ErrorKindUnsupported, msg: "the order's amounts do not add up, so it may have a payment line that itemize does not support"}
+		return &Error{Kind: ErrorKindUnsupported, msg: "the order's amounts do not add up or are in an unknown currency, so itemize cannot split it"}
 	case errors.As(err, &apiErr):
 		return &Error{Kind: ErrorKindAPI, StatusCode: apiErr.StatusCode, msg: fmt.Sprintf("ebay returned status %d", apiErr.StatusCode)}
 	case errors.Is(err, ebaygo.ErrEmptyCookieFile), errors.Is(err, ebaygo.ErrInvalidCookieFile):

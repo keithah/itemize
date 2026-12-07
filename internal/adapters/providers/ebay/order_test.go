@@ -2,6 +2,8 @@ package ebay
 
 import (
 	"context"
+	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -77,9 +79,13 @@ func TestItemPricesAddUpToSubtotal(t *testing.T) {
 		{name: "remainder goes to largest", lines: []float64{10, 10.01, 10}, subtotal: 30.01, discount: 1, want: []float64{9.66, 9.69, 9.66}},
 		{name: "page subtotal one cent off", lines: []float64{5, 10}, subtotal: 15.01, want: []float64{5, 10.01}},
 		{name: "discount near the full price", lines: []float64{0.01, 0.01, 0.01}, subtotal: 0.03, discount: 0.02, want: []float64{0.01, 0, 0}},
-		{name: "items free", lines: []float64{5, 10}, subtotal: 15, discount: 15, shipping: 4, want: []float64{0, 0}, wantFees: 4},
-		{name: "discount also covers shipping", lines: []float64{5, 10}, subtotal: 15, discount: 17, shipping: 4, want: []float64{0, 0}, wantFees: 2},
-		{name: "items priced at zero", lines: []float64{0, 0}, shipping: 4, want: []float64{0, 0}, wantFees: 4},
+		{name: "too cheap to share takes shipping", lines: []float64{0.01, 0.01, 0.01}, subtotal: 0.03, discount: 0.02, shipping: 4, want: []float64{1.35, 1.33, 1.33}},
+		{name: "free gift gets a cent", lines: []float64{10, 0}, subtotal: 10, shipping: 4, want: []float64{9.99, 0.01}, wantFees: 4},
+		{name: "cheap item rounds up to a cent", lines: []float64{100, 0.01}, subtotal: 100.01, discount: 50, want: []float64{50, 0.01}},
+		{name: "items free", lines: []float64{5, 10}, subtotal: 15, discount: 15, shipping: 4, want: []float64{1.33, 2.67}},
+		{name: "discount also covers shipping", lines: []float64{5, 10}, subtotal: 15, discount: 17, shipping: 4, want: []float64{0.66, 1.34}},
+		{name: "items priced at zero", lines: []float64{0, 0}, shipping: 4, want: []float64{2, 2}},
+		{name: "one free item", lines: []float64{10}, subtotal: 10, discount: 10, shipping: 4, want: []float64{4}},
 		{name: "no items"},
 	}
 	for _, tt := range tests {
@@ -88,6 +94,7 @@ func TestItemPricesAddUpToSubtotal(t *testing.T) {
 			for _, total := range tt.lines {
 				d.Items = append(d.Items, ebaygo.LineItem{Quantity: 1, LineTotal: total})
 			}
+			d.OrderTotal = fromCents(max(toCents(d.ItemsSubtotal)-toCents(d.Discount)+toCents(d.Shipping), 0))
 			o := &Order{detail: d}
 
 			var got []float64
@@ -134,4 +141,109 @@ func TestDiscountedOrderSplitsToChargedTotal(t *testing.T) {
 	assert.Equal(t, -65.36, home.Amount)
 	assert.Contains(t, home.Notes, "Example Lamp $54.00")
 	assert.Contains(t, home.Notes, "Order #00-00000-00001 https://order.ebay.com/")
+}
+
+// TestRandomOrdersSplitCleanly gives every item its own category.
+func TestRandomOrdersSplitCleanly(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- reproducible test data
+	categories := make([]categorizer.Category, 8)
+	for i := range categories {
+		categories[i] = categorizer.Category{ID: fmt.Sprint(i), Name: fmt.Sprint(i)}
+	}
+	checked := 0
+	for range 50_000 {
+		d := discountedOrder()
+		d.Items = make([]ebaygo.LineItem, 2+rng.IntN(7))
+		scale := []int64{30, 500, 20_000}[rng.IntN(3)]
+		var subtotal int64
+		for i := range d.Items {
+			cents := rng.Int64N(scale)
+			d.Items[i] = ebaygo.LineItem{Title: "Example", Quantity: 1, LineTotal: fromCents(cents)}
+			subtotal += cents
+		}
+		shipping, tax := rng.Int64N(scale), rng.Int64N(subtotal/8+2)
+		discount := []int64{0, rng.Int64N(subtotal + 1), rng.Int64N(subtotal + shipping + tax + 1)}[rng.IntN(3)]
+		d.ItemsSubtotal, d.Discount, d.Shipping, d.Tax = fromCents(subtotal), fromCents(discount), fromCents(shipping), fromCents(tax)
+		// The order page may be a cent off.
+		d.OrderTotal = fromCents(subtotal - discount + shipping + tax + rng.Int64N(3) - 1)
+		if checkOrder(d) != nil {
+			continue
+		}
+		checked++
+		order := &Order{detail: d}
+
+		var prices int64
+		for _, item := range order.GetItems() {
+			prices += toCents(item.GetPrice())
+		}
+		require.Equal(t, toCents(order.GetSubtotal()), prices, "%+v", d)
+		result, err := splitter.NewSplitter(twoCategories{}).SplitOrder(
+			context.Background(), order, &monarch.Transaction{ID: "t1", Amount: -order.GetTotal()}, categories, nil)
+		require.NoError(t, err)
+		require.Len(t, result.Splits, len(d.Items))
+		var sum int64
+		for _, split := range result.Splits {
+			require.Negative(t, toCents(split.Amount), "%+v", d)
+			sum += toCents(split.Amount)
+		}
+		require.Equal(t, -toCents(order.GetTotal()), sum, "%+v", d)
+	}
+	assert.Greater(t, checked, 40_000)
+}
+
+func TestManyCheapItemsSplitCleanly(t *testing.T) {
+	d := discountedOrder()
+	d.Items = make([]ebaygo.LineItem, 22)
+	categories := make([]categorizer.Category, len(d.Items))
+	for i := range d.Items {
+		d.Items[i] = ebaygo.LineItem{Title: "Example", Quantity: 1, LineTotal: 0.10}
+		categories[i] = categorizer.Category{ID: fmt.Sprint(i), Name: fmt.Sprint(i)}
+	}
+	d.ItemsSubtotal, d.Discount, d.Shipping, d.Tax, d.OrderTotal = 2.20, 0, 0, 0.11, 2.30
+	order := &Order{detail: d}
+	result, err := splitter.NewSplitter(twoCategories{}).SplitOrder(
+		context.Background(), order, &monarch.Transaction{ID: "t1", Amount: -order.GetTotal()}, categories, nil)
+	require.NoError(t, err)
+	require.Len(t, result.Splits, len(d.Items))
+	for _, split := range result.Splits {
+		assert.Negative(t, toCents(split.Amount))
+	}
+}
+
+// Monarch may reject a split of zero, so every category needs an amount.
+func TestFreeItemsDoNotMakeZeroSplits(t *testing.T) {
+	tests := []struct {
+		name   string
+		lines  [2]float64
+		change func(*ebaygo.OrderDetail)
+	}{
+		{"coupon covers the items", [2]float64{5, 5}, func(d *ebaygo.OrderDetail) { d.Discount, d.Shipping = 10, 6 }},
+		{"only tax is charged", [2]float64{5, 5}, func(d *ebaygo.OrderDetail) { d.Discount, d.Tax = 10, 0.80 }},
+		{"coupon covers the items, shipping and tax charged", [2]float64{5, 5}, func(d *ebaygo.OrderDetail) { d.Discount, d.Shipping, d.Tax = 10, 6, 0.48 }},
+		{"discount reduces tax", [2]float64{5, 5}, func(d *ebaygo.OrderDetail) { d.Discount, d.Tax = 10.40, 0.80 }},
+		{"free gift", [2]float64{10, 0}, func(d *ebaygo.OrderDetail) { d.Tax = 0.83 }},
+	}
+	categories := []categorizer.Category{{ID: "home", Name: "Home"}, {ID: "tech", Name: "Electronics"}}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := discountedOrder()
+			d.Items[0].LineTotal, d.Items[1].LineTotal = tt.lines[0], tt.lines[1]
+			d.ItemsSubtotal, d.Discount, d.Shipping, d.Tax = 10, 0, 0, 0
+			tt.change(&d)
+			d.OrderTotal = fromCents(toCents(d.ItemsSubtotal) - toCents(d.Discount) + toCents(d.Shipping) + toCents(d.Tax))
+			order := &Order{detail: d}
+			assert.Equal(t, toCents(order.GetTotal()), toCents(order.GetSubtotal())+toCents(order.GetFees())+toCents(order.GetTax()))
+
+			result, err := splitter.NewSplitter(twoCategories{}).SplitOrder(
+				context.Background(), order, &monarch.Transaction{ID: "t1", Amount: -order.GetTotal()}, categories, nil)
+			require.NoError(t, err)
+			require.Len(t, result.Splits, 2)
+			var sum int64
+			for _, split := range result.Splits {
+				assert.Negative(t, toCents(split.Amount))
+				sum += toCents(split.Amount)
+			}
+			assert.Equal(t, -toCents(order.GetTotal()), sum)
+		})
+	}
 }
