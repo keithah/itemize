@@ -16,6 +16,7 @@ import (
 	"github.com/keithah/ebay-go/signin"
 
 	"github.com/eshaffer321/itemize/internal/adapters/providers/ebay"
+	"github.com/eshaffer321/itemize/internal/application/targets"
 	"github.com/eshaffer321/itemize/internal/infrastructure/config"
 )
 
@@ -65,7 +66,7 @@ func runEbaySetup(ctx context.Context, cfg *config.Config, opts EbaySetupOptions
 
 	next := "itemize ebay -dry-run -days 14"
 	if opts.CookieFile != "" {
-		next += fmt.Sprintf(" -cookie-file %q", opts.CookieFile)
+		next += " -cookie-file " + targets.ShellQuote(opts.CookieFile)
 	}
 	_, err = fmt.Fprintf(opts.Out, "\nSigned in. eBay cookies saved to %s\nKeep this file private. Test safely with:\n  %s\n", cookieFile, next)
 	return err

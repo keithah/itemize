@@ -71,7 +71,9 @@ providers:
 }
 
 func TestLoadOrEnv_EbayCookieFileEnvFillsUnsetConfig(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("EBAY_COOKIE_FILE", " /tmp/env.json ")
 	path := filepath.Join(t.TempDir(), "config.yaml")
 

@@ -25,11 +25,21 @@ import (
 
 const testEbayCookies = `[{"name":"fake","value":"COOKIE-VALUE","domain":".ebay.com","path":"/"}]`
 
+// setTestHome points the home directory at a temporary one. Windows uses
+// USERPROFILE.
+func setTestHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	return home
+}
+
 // ebayTestConfig returns a config that points at cookieFile. HOME is a
 // temporary directory, so no test reads the real ~/.ebay-api.
 func ebayTestConfig(t *testing.T, cookieFile string) *config.Config {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t)
 	cfg := &config.Config{}
 	cfg.Providers.Ebay.CookieFile = cookieFile
 	return cfg
@@ -247,7 +257,7 @@ func TestRouter_EbayCookieFileFlag(t *testing.T) {
 	})
 	code, _, stderr := runTestCLI(t, r, []string{"ebay", "-dry-run", "-cookie-file", "/tmp/ebay.json"}, "")
 	assert.Equal(t, ExitCodeAuth, code)
-	assert.Contains(t, stderr, `itemize ebay setup -cookie-file "/tmp/ebay.json"`)
+	assert.Contains(t, stderr, "itemize ebay setup -cookie-file /tmp/ebay.json")
 }
 
 // Runs are stored under the display name ("eBay"), while -provider takes "ebay".

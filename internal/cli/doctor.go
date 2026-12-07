@@ -751,7 +751,7 @@ func formatDiscoveredLocalServersHint(servers []localprobe.Server) string {
 		if !srv.Reachable {
 			continue
 		}
-		baseURLFlag := " OPENAI_BASE_URL=" + posixShellQuote(sanitizeHintText(srv.BaseURL))
+		baseURLFlag := " OPENAI_BASE_URL=" + targets.ShellQuote(sanitizeHintText(srv.BaseURL))
 		if len(srv.Models) > 0 {
 			displayModels := formatTerminalSafeList(srv.Models)
 			recommended := suggestedDiscoveryModel(srv)
@@ -764,7 +764,7 @@ func formatDiscoveredLocalServersHint(servers []localprobe.Server) string {
 			}
 			hints = append(hints, fmt.Sprintf(
 				"detected local %s (%s) — set CATEGORIZER_PROVIDER=%s%s OPENAI_MODEL=%s",
-				srv.Name, strings.Join(displayModels, ", "), srv.Kind, baseURLFlag, posixShellQuote(recommended),
+				srv.Name, strings.Join(displayModels, ", "), srv.Kind, baseURLFlag, targets.ShellQuote(recommended),
 			))
 			continue
 		}
@@ -825,33 +825,6 @@ func sanitizeHintText(s string) string {
 		}
 		return r
 	}, s)
-}
-
-func isSafeUnquotedShellToken(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-		if isAlphaNum {
-			continue
-		}
-		switch c {
-		case '.', '_', '-', ':', '/', '@', '+':
-			continue
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func posixShellQuote(s string) string {
-	if isSafeUnquotedShellToken(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func colorIfNonZero(st outputStyler, color string, count int, text string) string {

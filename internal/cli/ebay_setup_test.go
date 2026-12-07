@@ -74,14 +74,14 @@ func TestRouter_EbaySetupFailure(t *testing.T) {
 }
 
 func TestRunEbaySetup_CookieFilePrecedence(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := setTestHome(t)
 	for name, tc := range map[string]struct{ flag, config, want, hint string }{
 		"default":     {"", "", filepath.Join(home, ".ebay-api", "cookies.json"), "  itemize ebay -dry-run -days 14\n"},
 		"config":      {"", "/tmp/config.json", "/tmp/config.json", "  itemize ebay -dry-run -days 14\n"},
 		"config home": {"", "~/config.json", filepath.Join(home, "config.json"), "  itemize ebay -dry-run -days 14\n"},
-		"flag":        {"/tmp/flag.json", "/tmp/config.json", "/tmp/flag.json", "  itemize ebay -dry-run -days 14 -cookie-file \"/tmp/flag.json\"\n"},
-		"flag home":   {"~/flag.json", "", filepath.Join(home, "flag.json"), "  itemize ebay -dry-run -days 14 -cookie-file \"~/flag.json\"\n"},
+		"flag":        {"/tmp/flag.json", "/tmp/config.json", "/tmp/flag.json", "  itemize ebay -dry-run -days 14 -cookie-file /tmp/flag.json\n"},
+		"flag shell":  {"/tmp/$USER.json", "", "/tmp/$USER.json", "  itemize ebay -dry-run -days 14 -cookie-file '/tmp/$USER.json'\n"},
+		"flag home":   {"~/flag.json", "", filepath.Join(home, "flag.json"), "  itemize ebay -dry-run -days 14 -cookie-file '~/flag.json'\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := &config.Config{}
@@ -101,7 +101,7 @@ func TestRunEbaySetup_CookieFilePrecedence(t *testing.T) {
 }
 
 func TestRunEbaySetup_FailurePrintsNoSuccess(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t)
 	var out bytes.Buffer
 	err := runEbaySetup(t.Context(), &config.Config{}, EbaySetupOptions{Out: &out},
 		func(context.Context, signin.Options) error { return errors.New("no") })
@@ -110,7 +110,7 @@ func TestRunEbaySetup_FailurePrintsNoSuccess(t *testing.T) {
 }
 
 func TestRunEbaySetup_ErrorHints(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t)
 	for _, tc := range []struct {
 		cause error
 		want  string
@@ -147,7 +147,7 @@ func TestEbayCookieFile_HomeRelative(t *testing.T) {
 // The printed fix command must be one that the router accepts.
 func TestEbayFixCommandRoutes(t *testing.T) {
 	const path = "~/ebay.json"
-	require.Equal(t, `itemize ebay setup -cookie-file "~/ebay.json"`, targets.FixCommand(targets.ProviderEbay, "", path))
+	require.Equal(t, "itemize ebay setup -cookie-file '~/ebay.json'", targets.FixCommand(targets.ProviderEbay, "", path))
 	got := ""
 	r := newTestRouter(t, RouterDeps{
 		RunEbaySetup: func(_ context.Context, _ *config.Config, opts EbaySetupOptions) error {

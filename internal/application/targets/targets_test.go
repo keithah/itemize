@@ -167,7 +167,9 @@ func TestFixCommand(t *testing.T) {
 	assert.Contains(t, FixCommand("costco", "", ""), "tokens.json")
 	assert.Contains(t, FixCommand("walmart", "", ""), "cookies.json")
 	assert.Equal(t, "itemize ebay setup", FixCommand("ebay", "", ""))
-	assert.Equal(t, `itemize ebay setup -cookie-file "/tmp/ebay.json"`, FixCommand("ebay", "", "/tmp/ebay.json"))
+	assert.Equal(t, "itemize ebay setup -cookie-file /tmp/ebay.json", FixCommand("ebay", "", "/tmp/ebay.json"))
+	assert.Equal(t, "itemize ebay setup -cookie-file '/tmp/my $a`b`.json'", FixCommand("ebay", "", "/tmp/my $a`b`.json"))
+	assert.Equal(t, `itemize ebay setup -cookie-file '/tmp/it'\''s.json'`, FixCommand("ebay", "", "/tmp/it's.json"))
 }
 
 func TestResolve_CookieFileAndAccountNameAndDisplayAccount(t *testing.T) {

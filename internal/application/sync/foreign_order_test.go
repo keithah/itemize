@@ -57,9 +57,10 @@ func TestForeignOrderLifecycle(t *testing.T) {
 	orch := newReviewTestOrchestrator(store, llm, writes, &reconciliationTestClient{detailsByID: map[string]*monarch.TransactionDetails{}})
 	orch.now = func() time.Time { return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC) }
 	var used map[string]bool
+	order := newForeignTestOrder()
 	run := func(txns ...*monarch.Transaction) (bool, *OrderReport) {
 		used = map[string]bool{}
-		processed, _, report, err := orch.processOrderWithReport(context.Background(), newForeignTestOrder(),
+		processed, _, report, err := orch.processOrderWithReport(context.Background(), order,
 			txns, used, reviewTestCatList, reviewTestMonarchCats, Options{})
 		require.NoError(t, err)
 		require.NotNil(t, report)
@@ -90,9 +91,26 @@ func TestForeignOrderLifecycle(t *testing.T) {
 		}
 	}
 
+	// One cent for two items would need a split of zero.
+	order.items = append(order.items, &mockOrderItem{name: "Bread", quantity: 1})
+	processed, report := run(charge("cent", -0.01, nil))
+	assert.False(t, processed)
+	assert.Contains(t, report.Reason, "less than a cent per item (paid 100.00 CAD)")
+	entry, err := store.GetUnmatchedOrder(id)
+	require.NoError(t, err)
+	assert.Equal(t, storage.UnmatchedStateOpen, entry.State)
+	// Splitting it by hand settles the order.
+	_, report = run(charge("cent", -0.01, func(tx *monarch.Transaction) { tx.HasSplits = true }))
+	assert.Equal(t, "transaction already has splits", report.Reason)
+	entry, err = store.GetUnmatchedOrder(id)
+	require.NoError(t, err)
+	assert.Equal(t, storage.UnmatchedStateResolved, entry.State)
+	assert.Zero(t, llm.calls)
+	order = newForeignTestOrder()
+
 	// Posted nine days later for 72.34 US dollars.
 	posted := charge("posted", -72.34, nil)
-	processed, report := run(sameNumber, posted)
+	processed, report = run(sameNumber, posted)
 	assert.True(t, processed)
 	assert.Equal(t, "posted", report.TransactionID)
 	assert.Equal(t, 72.34, report.OrderTotal)
@@ -102,7 +120,7 @@ func TestForeignOrderLifecycle(t *testing.T) {
 	assert.Equal(t, 72.34, record.OrderTotal)
 	require.Len(t, record.Items, 1)
 	assert.Equal(t, 72.34, record.Items[0].TotalPrice)
-	entry, err := store.GetUnmatchedOrder(id)
+	entry, err = store.GetUnmatchedOrder(id)
 	require.NoError(t, err)
 	assert.Equal(t, storage.UnmatchedStateResolved, entry.State)
 

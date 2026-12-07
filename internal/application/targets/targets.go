@@ -724,12 +724,41 @@ func FixCommand(provider, account, cookieFile string) string {
 		return "export Home Depot browser cookies to ~/.homedepot-api/cookies.json (see docs/homedepot-specifics.md)"
 	case ProviderEbay:
 		if cookieFile != "" {
-			return fmt.Sprintf("itemize ebay setup -cookie-file %q", cookieFile)
+			return "itemize ebay setup -cookie-file " + ShellQuote(cookieFile)
 		}
 		return "itemize ebay setup"
 	default:
 		return ""
 	}
+}
+
+func isSafeUnquotedShellToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if isAlphaNum {
+			continue
+		}
+		switch c {
+		case '.', '_', '-', ':', '/', '@', '+':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// ShellQuote returns s as one word for a POSIX shell, so that a printed command
+// can be copied as is.
+func ShellQuote(s string) string {
+	if isSafeUnquotedShellToken(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func isProvider(name string) bool {

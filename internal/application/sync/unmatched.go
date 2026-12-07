@@ -84,7 +84,8 @@ func IsUnmatchedSkipReason(reason string) bool {
 	case r == "no matching transaction found for ledger amount":
 		return true
 	case strings.HasPrefix(r, handlers.SkipReasonNoForeignCharge),
-		strings.HasPrefix(r, handlers.SkipReasonSeveralForeignCharges):
+		strings.HasPrefix(r, handlers.SkipReasonSeveralForeignCharges),
+		strings.HasPrefix(r, handlers.SkipReasonTinyForeignCharge):
 		return true
 	case strings.HasPrefix(r, "could not find all transactions:"):
 		return true

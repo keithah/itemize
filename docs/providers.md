@@ -179,7 +179,7 @@ Home Depot uses browser cookie replay: export your logged-in homedepot.com cooki
 
 ## eBay
 
-eBay uses browser cookie replay: run `itemize ebay setup` to sign in and save your cookies to `~/.ebay-api/cookies.json` (or the file in `EBAY_COOKIE_FILE`). eBay's `robots.txt` prohibits automated access without permission, so read the risks, limits, and skipped orders first: [docs/ebay-specifics.md](ebay-specifics.md).
+eBay uses browser cookie replay: run `itemize ebay setup` to sign in and save your cookies to `~/.ebay-api/cookies.json` (or to the file set in `providers.ebay.cookie_file`, or else in `EBAY_COOKIE_FILE`). eBay's `robots.txt` prohibits automated access without permission, so read the risks, limits, and skipped orders first: [docs/ebay-specifics.md](ebay-specifics.md).
 
 ---
 

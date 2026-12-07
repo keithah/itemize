@@ -108,6 +108,7 @@ func (h *SimpleHandler) ProcessOrder(
 const (
 	SkipReasonNoForeignCharge       = "no transaction has this foreign order's number"
 	SkipReasonSeveralForeignCharges = "several transactions have this foreign order's number"
+	SkipReasonTinyForeignCharge     = "the charge for this foreign order is less than a cent per item"
 )
 
 // processForeignOrder matches the order by its number in the bank description,
@@ -144,6 +145,11 @@ func (h *SimpleHandler) processForeignOrder(
 	}
 
 	transaction := found[0]
+	// Some items would get no share of the charge, and their category a split of
+	// zero.
+	if !transaction.HasSplits && math.Round(math.Abs(transaction.Amount)*100) < float64(len(order.GetItems())) {
+		return skip(fmt.Sprintf("%s (paid %s)", SkipReasonTinyForeignCharge, order.ForeignTotal()))
+	}
 	h.logDebug("Matched foreign order by its number",
 		"order_id", order.GetID(),
 		"transaction_id", transaction.ID,

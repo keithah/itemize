@@ -93,7 +93,7 @@ The amount that your bank charges for a foreign order depends on its exchange ra
 
 - itemize converts the order at the rate that follows from the bank's charge. The splits add up to that charge, and the note shows the original amount, such as `(paid 103.92 CAD)`.
 - A charge that is still pending is left for a later sync, because the bank can still change its amount.
-- If your bank's description has no complete order number, or if several charges have the same one, the order stays in `itemize unmatched`. Split it by hand.
+- If your bank's description has no complete order number, if several charges have the same one, or if the charge is less than a cent per item, the order stays in `itemize unmatched`. Split it by hand.
 - A separate foreign transaction fee from your bank is not part of the order, so itemize leaves it alone. It recognizes the fee by words such as "fee" or "foreign transaction" in its description. If your bank puts such words in the description of the charge itself, the order stays in `itemize unmatched`.
 - Until the charge is found, the order's amount is shown as unknown, and as `0` in JSON output.
 
@@ -122,14 +122,16 @@ eBay limits order pages to roughly a few hundred a day. Another project reported
 
 ## Troubleshooting
 
+If you sync with `-cookie-file <path>`, pass the same option to `itemize ebay setup`.
+
 | Message | Fix |
 |---|---|
 | `found no Google Chrome, Microsoft Edge, or Chromium` | Install one, or pass `-browser <path>`. |
 | `the browser exited before sign-in could start` | Close any window left from an earlier setup. Run setup in a desktop session, not over SSH. |
-| `ebay cookie file not found` | Run `itemize ebay setup`. |
-| `ebay cookie file is empty or invalid` | Run `itemize ebay setup`. |
-| `ebay sign-in expired` | Run `itemize ebay setup`. |
-| `ebay asked for a bot check` | Open ebay.com in a browser and complete the check, then run `itemize ebay setup`. |
+| `ebay cookie file not found` | Run `itemize ebay setup`. On Windows, [create the cookie file by hand](#create-the-cookie-file-by-hand). |
+| `ebay cookie file is empty or invalid` | Run `itemize ebay setup`. On Windows, [create the cookie file by hand](#create-the-cookie-file-by-hand). |
+| `ebay sign-in expired` | Run `itemize ebay setup`. On Windows, [create the cookie file by hand](#create-the-cookie-file-by-hand). |
+| `ebay asked for a bot check` | Open ebay.com in a browser and complete the check, then run `itemize ebay setup`. On Windows, [create the cookie file by hand](#create-the-cookie-file-by-hand). |
 | `ebay daily page limit reached` | Try again tomorrow with a shorter `-days` window or a `-max` cap. |
 | `ebay rate-limited the request` | Wait, or raise `providers.ebay.rate_limit`. |
 | `ebay returned data that itemize cannot read` | eBay probably changed the page. File an issue without personal data. |
