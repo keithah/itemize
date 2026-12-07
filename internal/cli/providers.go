@@ -15,12 +15,14 @@ import (
 	"github.com/eshaffer321/itemize/internal/adapters/providers"
 	amazonprovider "github.com/eshaffer321/itemize/internal/adapters/providers/amazon"
 	"github.com/eshaffer321/itemize/internal/adapters/providers/costco"
+	ebayprovider "github.com/eshaffer321/itemize/internal/adapters/providers/ebay"
 	homedepotprovider "github.com/eshaffer321/itemize/internal/adapters/providers/homedepot"
 	"github.com/eshaffer321/itemize/internal/adapters/providers/walmart"
 	"github.com/eshaffer321/itemize/internal/application/targets"
 	"github.com/eshaffer321/itemize/internal/infrastructure/config"
 	"github.com/eshaffer321/itemize/internal/infrastructure/logging"
 	walmartclient "github.com/eshaffer321/walmart-client-go/v2"
+	ebaygo "github.com/keithah/ebay-go"
 	hdgo "github.com/keithah/homedepot-go"
 )
 
@@ -146,6 +148,46 @@ func HasHomeDepotCredentials(cfg *config.Config) (bool, string) {
 			return false, "could not resolve ~/.homedepot-api/cookies.json"
 		}
 		path = p
+	}
+	return checkNonEmptyCredentialFile(path)
+}
+
+// NewEbayProviderWithLogger creates an eBay provider. Auth is cookie replay
+// from ~/.ebay-api/cookies.json (or providers.ebay.cookie_file /
+// EBAY_COOKIE_FILE).
+//
+// Construction errors are sanitized because ebay-go file errors contain the
+// cookie path, and provider-creation failures are sent to telemetry.
+func NewEbayProviderWithLogger(cfg *config.Config, base *slog.Logger) (providers.OrderProvider, error) {
+	rateLimit, err := cfg.Providers.Ebay.RateLimitDuration()
+	if err != nil {
+		return nil, err
+	}
+	cookieFile, err := resolveEbayCookieFile(cfg.Providers.Ebay.CookieFile)
+	if err != nil {
+		return nil, err
+	}
+	ebayLogger := logging.WithSystem(base, "ebay")
+	client, err := ebaygo.New(ebaygo.Options{
+		CookieFile: cookieFile,
+		Logger:     ebayLogger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create eBay client: %w", ebayprovider.SanitizeError(err))
+	}
+	return ebayprovider.NewProvider(client, ebayLogger, rateLimit), nil
+}
+
+// HasEbayCredentials reports whether the configured (or default
+// ~/.ebay-api/cookies.json) eBay cookie file exists and is non-empty.
+func HasEbayCredentials(cfg *config.Config) (bool, string) {
+	path := ""
+	if cfg != nil {
+		path = cfg.Providers.Ebay.CookieFile
+	}
+	path, err := resolveEbayCookieFile(path)
+	if err != nil {
+		return false, "could not resolve the eBay cookie file path"
 	}
 	return checkNonEmptyCredentialFile(path)
 }
@@ -402,6 +444,7 @@ func DiscoverTargets(cfg *config.Config) (targets.Discovery, error) {
 	hasCostco, costcoDetail := HasCostcoCredentials(cfg)
 	hasWalmart, walmartDetail := HasWalmartCredentials()
 	hasHomeDepot, homeDepotDetail := HasHomeDepotCredentials(cfg)
+	hasEbay, ebayDetail := HasEbayCredentials(cfg)
 	amazonAccounts, err := ListAllAmazonAccounts(cfg)
 	if err != nil {
 		return targets.Discovery{}, err
@@ -416,6 +459,8 @@ func DiscoverTargets(cfg *config.Config) (targets.Discovery, error) {
 		HasWalmart:      hasWalmart,
 		HasHomeDepot:    hasHomeDepot,
 		HomeDepotDetail: homeDepotDetail,
+		HasEbay:         hasEbay,
+		EbayDetail:      ebayDetail,
 		WalmartDetail:   walmartDetail,
 		AmazonAccounts:  amazonAccounts,
 		AmazonAccountHas: func(account string) (bool, string) {
@@ -429,13 +474,18 @@ func DiscoverTargets(cfg *config.Config) (targets.Discovery, error) {
 }
 
 // providerCookieFile returns the configured cookie file for provider's fix
-// hints: Home Depot has its own cookie_file; every other hint uses Amazon's.
+// hints: Home Depot and eBay have their own cookie_file; every other hint uses
+// Amazon's.
 func providerCookieFile(cfg *config.Config, provider string) string {
 	if cfg == nil {
 		return ""
 	}
-	if provider == targets.ProviderHomeDepot {
+	switch provider {
+	case targets.ProviderHomeDepot:
 		return cfg.Providers.HomeDepot.CookieFile
+	case targets.ProviderEbay:
+		return cfg.Providers.Ebay.CookieFile
+	default:
+		return cfg.Providers.Amazon.CookieFile
 	}
-	return cfg.Providers.Amazon.CookieFile
 }

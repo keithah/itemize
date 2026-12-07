@@ -16,7 +16,7 @@ func TestParseFilter_Validation(t *testing.T) {
 		_, err := ParseFilter("costc", "", false)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `unknown target "costc"`)
-		assert.Contains(t, err.Error(), "costco, walmart, amazon, target, homedepot")
+		assert.Contains(t, err.Error(), "costco, walmart, amazon, target, homedepot, ebay")
 	})
 
 	t.Run("rejects core name when allowCore is false", func(t *testing.T) {
@@ -82,13 +82,15 @@ func TestResolve_ZeroConfigDiscoveryAndSkips(t *testing.T) {
 	assert.Equal(t, "Amazon (wife)", runnable[2].DisplayName)
 	assert.Equal(t, "wife", runnable[2].Account)
 
-	require.Len(t, skipped, 3)
+	require.Len(t, skipped, 4)
 	assert.Equal(t, ProviderWalmart, skipped[0].Provider)
 	assert.Equal(t, SkipDisabled, skipped[0].Reason)
 	assert.Equal(t, ProviderTarget, skipped[1].Provider)
 	assert.Equal(t, SkipNotConfigured, skipped[1].Reason)
 	assert.Equal(t, ProviderHomeDepot, skipped[2].Provider)
 	assert.Equal(t, SkipNotConfigured, skipped[2].Reason)
+	assert.Equal(t, ProviderEbay, skipped[3].Provider)
+	assert.Equal(t, SkipNotConfigured, skipped[3].Reason)
 }
 
 func TestResolve_ExplicitTargetsAndConfigPrecedence(t *testing.T) {
@@ -121,8 +123,8 @@ func TestResolve_ExplicitTargetsAndConfigPrecedence(t *testing.T) {
 	assert.Equal(t, "Target (default)", runnable[2].DisplayName)
 	assert.True(t, runnable[2].Configured)
 
-	// Costco, Walmart, and Home Depot were unconfigured and not explicit -> skipped
-	require.Len(t, skipped, 3)
+	// Costco, Walmart, Home Depot, and eBay were unconfigured and not explicit -> skipped
+	require.Len(t, skipped, 4)
 	assert.Equal(t, ProviderCostco, skipped[0].Provider)
 	assert.Equal(t, SkipNotConfigured, skipped[0].Reason)
 }
@@ -164,6 +166,8 @@ func TestFixCommand(t *testing.T) {
 	assert.Equal(t, "itemize target set-session -account partner", FixCommand("target", "partner", ""))
 	assert.Contains(t, FixCommand("costco", "", ""), "tokens.json")
 	assert.Contains(t, FixCommand("walmart", "", ""), "cookies.json")
+	assert.Equal(t, "itemize ebay setup", FixCommand("ebay", "", ""))
+	assert.Equal(t, `itemize ebay setup -cookie-file "/tmp/ebay.json"`, FixCommand("ebay", "", "/tmp/ebay.json"))
 }
 
 func TestResolve_CookieFileAndAccountNameAndDisplayAccount(t *testing.T) {
@@ -190,9 +194,10 @@ func TestResolve_CookieFileAndAccountNameAndDisplayAccount(t *testing.T) {
 	assert.Equal(t, "default", runnable[1].DisplayAccount())
 	assert.Equal(t, "Target (partner)", runnable[2].DisplayName)
 	assert.Equal(t, "partner", runnable[2].DisplayAccount())
-	require.Len(t, skipped, 2)
+	require.Len(t, skipped, 3)
 	assert.Equal(t, ProviderCostco, skipped[0].Provider)
 	assert.Equal(t, ProviderHomeDepot, skipped[1].Provider)
+	assert.Equal(t, ProviderEbay, skipped[2].Provider)
 
 	// Invalid account name in config.yaml returns error
 	badCfg := &config.Config{}
@@ -247,6 +252,55 @@ func TestResolve_HomeDepot(t *testing.T) {
 		_, err := ParseFilter("homedepot", "", false)
 		require.NoError(t, err)
 		_, err = ParseFilter("homedepot:main", "", false)
+		require.Error(t, err)
+	})
+}
+
+func TestResolve_Ebay(t *testing.T) {
+	t.Run("runnable when cookies present, honoring config limits", func(t *testing.T) {
+		cfg := &config.Config{}
+		cfg.Providers.Ebay.LookbackDays = 21
+		cfg.Providers.Ebay.MaxOrders = 3
+		runnable, _, err := Resolve(cfg, Discovery{HasEbay: true}, Filter{}, nil, nil)
+		require.NoError(t, err)
+		var eb *Target
+		for i := range runnable {
+			if runnable[i].Provider == ProviderEbay {
+				eb = &runnable[i]
+			}
+		}
+		require.NotNil(t, eb)
+		assert.Equal(t, "eBay", eb.DisplayName)
+		assert.Equal(t, 21, eb.LookbackDays)
+		assert.Equal(t, 3, eb.MaxOrders)
+	})
+
+	t.Run("skipped when disabled", func(t *testing.T) {
+		cfg := &config.Config{}
+		cfg.Providers.Ebay.Enabled = boolPtr(false)
+		_, skipped, err := Resolve(cfg, Discovery{HasEbay: true}, Filter{}, nil, nil)
+		require.NoError(t, err)
+		assert.Contains(t, skipped, SkippedTarget{Provider: ProviderEbay, DisplayName: "eBay", Reason: SkipDisabled})
+	})
+
+	t.Run("skipped when cookies missing", func(t *testing.T) {
+		_, skipped, err := Resolve(&config.Config{}, Discovery{}, Filter{}, nil, nil)
+		require.NoError(t, err)
+		found := false
+		for _, s := range skipped {
+			if s.Provider == ProviderEbay {
+				found = true
+				assert.Equal(t, SkipNotConfigured, s.Reason)
+				assert.Contains(t, s.Detail, "ebay-api")
+			}
+		}
+		assert.True(t, found)
+	})
+
+	t.Run("filter accepts ebay but no accounts", func(t *testing.T) {
+		_, err := ParseFilter("ebay", "", false)
+		require.NoError(t, err)
+		_, err = ParseFilter("ebay:main", "", false)
 		require.Error(t, err)
 	})
 }

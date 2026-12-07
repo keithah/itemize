@@ -2,7 +2,7 @@
 
 **Last Updated:** June 2026
 
-CLI + API server that syncs Walmart, Costco, Amazon, Target, and Home Depot purchases into Monarch:
+CLI + API server that syncs Walmart, Costco, Amazon, Target, Home Depot, and eBay purchases into Monarch:
 matches each order to its Monarch transaction, categorizes items with OpenAI, and splits
 the transaction by category. Local single-user tool — not a SaaS, extension, or real-time service.
 
@@ -66,7 +66,7 @@ Layered, with the domain core kept dependency-free. Flow: **CLI → application 
 internal/
   application/sync/   orchestrator + per-provider handlers (walmart, costco, amazon, simple)
   domain/             pure logic: categorizer/ (pluggable LLM backend), matcher/ (fuzzy), splitter/ (splits + tax)
-  adapters/           providers/ (walmart, costco, amazon, target, homedepot) and clients/ (Monarch, backends.go, llmerr/, llmretry/, openai/, anthropic/, claudecli/)
+  adapters/           providers/ (walmart, costco, amazon, target, homedepot, ebay) and clients/ (Monarch, backends.go, llmerr/, llmretry/, openai/, anthropic/, claudecli/)
   infrastructure/     config/, storage/ (SQLite + goose migrations), logging/ (slog)
   cli/                flag parsing + output
 ```
@@ -116,7 +116,7 @@ in `config.go`, register in `internal/cli/providers.go`, add a handler in
 
 - **"No matching transaction found"** — orders ≤5 days old queue as `pending` in `unmatched_orders` while bank feeds lag; orders >5 days old surface as stale warnings in sync summaries and `itemize doctor` (inspect/dismiss via `./itemize unmatched`). Use `-verbose` to see match scoring.
 - **"Order already processed"** — expected; dedup working. `-force` to reprocess.
-- **Provider auth** — Walmart cookies in `~/.walmart-api/cookies.json`; Costco creds saved by costco-go; Target logins in `~/.itemize/target/session-<account>.json` (renewed before each run; the refresh token rotates, so a saved login must not stay in use in a browser).
+- **Provider auth** — Walmart cookies in `~/.walmart-api/cookies.json`; Costco creds saved by costco-go; Target logins in `~/.itemize/target/session-<account>.json` (renewed before each run; the refresh token rotates, so a saved login must not stay in use in a browser); eBay cookies in `~/.ebay-api/cookies.json` (`itemize ebay setup`; see `docs/ebay-specifics.md`).
 - **DB reset** — back up and delete `monarch_sync.db`; migrations (goose) re-run on startup.
 
 ## Deeper docs

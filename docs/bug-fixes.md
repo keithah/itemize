@@ -12,6 +12,25 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-07: `sync -json` sign-in hints used Amazon's cookie file for every provider
+
+**Description:**
+When a provider's run finished with an auth error, `itemize sync -json` built that provider's `action_required.auth_errors[].fix` from `providers.amazon.cookie_file`. With a custom Amazon cookie file, the eBay hint would have been `itemize ebay setup -cookie-file "<Amazon's file>"`, which overwrites Amazon's cookies. Home Depot's hint referred to a configured cookie file that was not set.
+
+**Test Case:**
+- `TestEbayFixUsesOwnCookieFile` (`internal/cli/ebay_test.go`)
+
+**Root Cause:**
+`buildMultiSyncJSONOutput` passed one Amazon cookie path to `appendResultAuthErrors` for all targets.
+
+**Fix Applied:**
+It now passes `providerCookieFile(cfg, provider)`, as the target-level error already did.
+
+**Verification:**
+- The test fails with Amazon's path in the eBay hint when the old argument is restored, and passes with the fix.
+
+---
+
 ### 2026-12-06: Stale-job cleanup released a provider lock its worker still held
 
 **Description:**

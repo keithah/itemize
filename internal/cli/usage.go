@@ -28,6 +28,9 @@ Commands:
   walmart     Sync Walmart orders
   target      Sync Target in-store and online orders
   homedepot   Sync Home Depot in-store and online orders
+  ebay        Sync eBay purchases
+  ebay setup [-cookie-file path] [-browser path]
+              Open a browser to sign in to eBay and save the cookies
   target set-session -account <name>
               Save a target.com login from a DevTools 'Copy as cURL' read on stdin
   target refresh -account <name>
@@ -56,7 +59,7 @@ Commands:
   version     Print version, commit, and build date (also: -version, --version)
 
 Status / History Flags:
-  -provider name   Filter by provider (e.g. walmart, costco, amazon, target, homedepot)
+  -provider name   Filter by provider (e.g. walmart, costco, amazon, target, homedepot, ebay)
   -status state    Filter history by status (success, pending, provisional, failed, skipped)
   -days int        Lookback window in days (status default 30, history default 0 = all time)
   -limit int       Maximum history rows to display (default 50, max 500)
@@ -91,7 +94,7 @@ Sync Flags:
   -order-id string Process only this specific order ID (single-provider commands only)
   -account string  Account name (amazon and target)
   -cookie-file string
-                  Explicit Amazon cookie file (amazon only)
+                  Explicit cookie file (amazon, homedepot, and ebay)
   -list-accounts   List saved Amazon cookie accounts and exit (amazon only)
 
 Advanced Amazon Authentication:

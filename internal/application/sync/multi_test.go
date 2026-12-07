@@ -141,31 +141,30 @@ func TestRunMulti_FailFastAndPreflightFailureAndEmptyTargets(t *testing.T) {
 }
 
 // Each provider's fix hint must use its own cookie file setting: a custom
-// Amazon cookie_file must not make the Home Depot hint claim a custom one.
+// Amazon cookie_file must not make another provider's hint claim a custom one.
 func TestRunMulti_FixHintUsesPerProviderCookieFile(t *testing.T) {
-	runnable := []targets.Target{
-		{Provider: targets.ProviderHomeDepot, DisplayName: "Home Depot", Configured: false},
+	fixHint := func(t *testing.T, provider string, opts MultiRunOptions) string {
+		t.Helper()
+		res, err := RunMulti(context.Background(),
+			[]targets.Target{{Provider: provider, DisplayName: targets.ProviderTitle(provider), Configured: false}}, nil,
+			func(_ context.Context) (PreflightSummary, error) {
+				return PreflightSummary{TotalCategories: 1, EligibleCategories: 1}, nil
+			},
+			func(_ context.Context, _ targets.Target) (*Result, error) { return &Result{}, nil },
+			opts,
+		)
+		require.NoError(t, err)
+		require.Len(t, res.Targets, 1)
+		return res.Targets[0].FixHint
 	}
-	res, err := RunMulti(context.Background(), runnable, nil,
-		func(_ context.Context) (PreflightSummary, error) {
-			return PreflightSummary{TotalCategories: 1, EligibleCategories: 1}, nil
-		},
-		func(_ context.Context, _ targets.Target) (*Result, error) { return &Result{}, nil },
-		MultiRunOptions{CookieFile: "/custom/amazon.json"},
-	)
-	require.NoError(t, err)
-	require.Len(t, res.Targets, 1)
-	assert.Equal(t, targets.FixCommand(targets.ProviderHomeDepot, "", ""), res.Targets[0].FixHint)
-
-	res, err = RunMulti(context.Background(), runnable, nil,
-		func(_ context.Context) (PreflightSummary, error) {
-			return PreflightSummary{TotalCategories: 1, EligibleCategories: 1}, nil
-		},
-		func(_ context.Context, _ targets.Target) (*Result, error) { return &Result{}, nil },
-		MultiRunOptions{HomeDepotCookieFile: "/custom/hd.json"},
-	)
-	require.NoError(t, err)
-	assert.Equal(t, targets.FixCommand(targets.ProviderHomeDepot, "", "/custom/hd.json"), res.Targets[0].FixHint)
+	opts := MultiRunOptions{CookieFile: "/custom/amazon.json"}
+	for _, provider := range []string{targets.ProviderHomeDepot, targets.ProviderEbay} {
+		assert.Equal(t, targets.FixCommand(provider, "", ""), fixHint(t, provider, opts))
+	}
+	opts.HomeDepotCookieFile = "/custom/hd.json"
+	opts.EbayCookieFile = "/custom/ebay.json"
+	assert.Equal(t, targets.FixCommand(targets.ProviderHomeDepot, "", "/custom/hd.json"), fixHint(t, targets.ProviderHomeDepot, opts))
+	assert.Equal(t, targets.FixCommand(targets.ProviderEbay, "", "/custom/ebay.json"), fixHint(t, targets.ProviderEbay, opts))
 }
 
 func TestIsProviderAuthFailure_StatusCodesMatchOnlyStandalone(t *testing.T) {
@@ -173,6 +172,7 @@ func TestIsProviderAuthFailure_StatusCodesMatchOnlyStandalone(t *testing.T) {
 		"home depot order WD00000401 not found",
 		"home depot order hd-instore-403-7-2026-02-03-401 not found",
 		"failed to fetch order 114-4561234-4010403",
+		"cannot use ebay order \"12-00401-00403\": the order was canceled",
 	} {
 		assert.False(t, IsProviderAuthFailure(errors.New(msg)), msg)
 	}

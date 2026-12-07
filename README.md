@@ -6,7 +6,7 @@
 [![Go Version](https://img.shields.io/github/go-mod/go-version/eshaffer321/itemize)](https://github.com/eshaffer321/itemize/blob/main/go.mod)
 [![License: MIT](https://img.shields.io/github/license/eshaffer321/itemize)](LICENSE)
 
-`itemize` is a local CLI tool that fetches **Walmart, Costco, Amazon, Target, and Home Depot** orders, categorizes line items into your [Monarch](https://www.monarch.com) (formerly Monarch Money) budget categories using local rules, a SQLite cache, and OpenAI or Anthropic Claude, and splits matching transactions with proportional tax. Unlike Monarch's Retail Sync browser extension (which covers Amazon and Target inside an open browser), `itemize` runs from a terminal or cron job across all five retailers, including Costco warehouse and Target Circle in-store receipts.
+`itemize` is a local CLI tool that fetches **Walmart, Costco, Amazon, Target, Home Depot, and eBay** orders, categorizes line items into your [Monarch](https://www.monarch.com) (formerly Monarch Money) budget categories using local rules, a SQLite cache, and OpenAI or Anthropic Claude, and splits matching transactions with proportional tax. Unlike Monarch's Retail Sync browser extension (which covers Amazon and Target inside an open browser), `itemize` runs from a terminal or cron job across all six retailers, including Costco warehouse and Target Circle in-store receipts.
 
 ```text
 $ itemize costco -dry-run
@@ -34,8 +34,9 @@ Fetched 2 orders · 38/41 Monarch categories eligible
 | **Amazon** | Online orders | Consolidates multi-shipment charges; matches returns and refunds | Multiple named accounts | [Setup guide](docs/providers.md#amazon) |
 | **Target** | Online orders and Target Circle in-store receipts | Matches multi-shipment charges per invoice (`<order>`, `<order>-2`) | Multiple named accounts | [Setup guide](docs/providers.md#target) |
 | **Home Depot** | Online orders and in-store receipts | Single order/receipt match (refunds not yet synced) | Single login | [Setup guide](docs/providers.md#home-depot) |
+| **eBay** | Online purchases in US dollars | Single order match; skips refunded and partly refunded orders | Single login | [Setup guide](docs/providers.md#ebay) |
 
-All five providers also support assigning Monarch household transaction owners per provider or per account via [`itemize owners`](docs/configuration.md#transaction-owners).
+All six providers also support assigning Monarch household transaction owners per provider or per account via [`itemize owners`](docs/configuration.md#transaction-owners).
 
 ## How it works
 
@@ -134,6 +135,7 @@ Configure whichever stores you shop at (full walkthroughs in [docs/providers.md]
 - **Target** (no extra dependencies): sign in inside an Incognito window, copy the `history` request on `target.com/orders` as cURL, and run `pbpaste | itemize target set-session -account default` ([details](docs/providers.md#target)).
 - **Amazon** (requires Node + Playwright Chromium once): run `npm install playwright && npx playwright install chromium`, then `itemize amazon setup -account default` ([details](docs/providers.md#amazon)).
 - **Costco & Walmart**: save local session credentials under `~/.costco/` or `~/.walmart-api/cookies.json` ([Costco setup](docs/providers.md#costco) · [Walmart setup](docs/providers.md#walmart)).
+- **eBay** (requires Google Chrome, Microsoft Edge, or Chromium; macOS and Linux): run `itemize ebay setup` and sign in in the window that opens ([details, risks, and Windows](docs/ebay-specifics.md)).
 
 ### 3. Verify, preview, and sync
 
@@ -197,7 +199,7 @@ Create an optional `./config.yaml` in your working directory to add deterministi
 
 | Guide | Contents |
 | :--- | :--- |
-| [Retailer Setup](docs/providers.md) | Step-by-step login setup for Amazon, Target, Costco, and Walmart, multi-account usage, and credential paths |
+| [Retailer Setup](docs/providers.md) | Step-by-step login setup for Amazon, Target, Costco, Walmart, Home Depot, and eBay, multi-account usage, and credential paths |
 | [Configuration & CLI Reference](docs/configuration.md) | `config.yaml` schema, [CLI flags](docs/configuration.md#cli-reference), [environment variables](docs/configuration.md#environment-variables), [transaction owners](docs/configuration.md#transaction-owners), and [API server](docs/configuration.md#api-server) |
 | [Categorization Feedback & Cache](docs/categorization-feedback.md) | Managing `itemize cache`, interactive review (`-interactive` / `-review-low`), and `itemize learn` |
 | [Troubleshooting](docs/troubleshooting.md) | `itemize doctor`, `itemize unmatched` queue & retry commands, matching tolerances (`±$0.01` / `±5 days`), `-force` deduplication, and cron setup |

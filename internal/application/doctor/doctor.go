@@ -517,6 +517,7 @@ func validateRuleSemantics(
 		targets.ProviderAmazon:    true,
 		targets.ProviderTarget:    true,
 		targets.ProviderHomeDepot: true,
+		targets.ProviderEbay:      true,
 	}
 	for i, r := range rules {
 		p := strings.ToLower(strings.TrimSpace(r.Provider))
@@ -608,10 +609,14 @@ func runProviderCheck(
 // fixCookieFile returns the configured cookie-file override relevant to a
 // provider's fix hint.
 func fixCookieFile(cfg *config.Config, provider string) string {
-	if provider == targets.ProviderHomeDepot {
+	switch provider {
+	case targets.ProviderHomeDepot:
 		return cfg.Providers.HomeDepot.CookieFile
+	case targets.ProviderEbay:
+		return cfg.Providers.Ebay.CookieFile
+	default:
+		return cfg.Providers.Amazon.CookieFile
 	}
-	return cfg.Providers.Amazon.CookieFile
 }
 
 func targetKey(provider, account string) string {

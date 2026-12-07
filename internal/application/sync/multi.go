@@ -27,9 +27,11 @@ type MultiRunOptions struct {
 	// HomeDepotCookieFile is the configured Home Depot cookie file, used in
 	// Home Depot fix hints.
 	HomeDepotCookieFile string
-	OnPreflight         func(PreflightSummary)
-	OnTargetStart       func(index, total int, target targets.Target)
-	OnTargetDone        func(index, total int, res TargetRunResult)
+	// EbayCookieFile is the configured eBay cookie file, used in eBay fix hints.
+	EbayCookieFile string
+	OnPreflight    func(PreflightSummary)
+	OnTargetStart  func(index, total int, target targets.Target)
+	OnTargetDone   func(index, total int, res TargetRunResult)
 }
 
 // TargetRunResult records the outcome of running one sync target.
@@ -224,8 +226,12 @@ var authStatusPattern = regexp.MustCompile(`(?:^|[^a-z0-9\-]|http)(?:401|403|456
 
 // cookieFileFor returns the cookie file setting that provider's fix hint uses.
 func (o MultiRunOptions) cookieFileFor(provider string) string {
-	if provider == targets.ProviderHomeDepot {
+	switch provider {
+	case targets.ProviderHomeDepot:
 		return o.HomeDepotCookieFile
+	case targets.ProviderEbay:
+		return o.EbayCookieFile
+	default:
+		return o.CookieFile
 	}
-	return o.CookieFile
 }

@@ -169,6 +169,7 @@ type ProvidersConfig struct {
 	Amazon    AmazonConfig    `yaml:"amazon"`
 	Target    TargetConfig    `yaml:"target"`
 	HomeDepot HomeDepotConfig `yaml:"homedepot"`
+	Ebay      EbayConfig      `yaml:"ebay"`
 }
 
 // WalmartConfig holds Walmart-specific settings
@@ -278,13 +279,44 @@ func (c HomeDepotConfig) IsEnabled() bool {
 // RateLimitDuration parses RateLimit. Empty returns 0, meaning the provider
 // default.
 func (c HomeDepotConfig) RateLimitDuration() (time.Duration, error) {
-	raw := strings.TrimSpace(c.RateLimit)
+	return parseRateLimit("homedepot", c.RateLimit)
+}
+
+// EbayConfig holds eBay-specific settings. Auth is cookie replay from
+// ~/.ebay-api/cookies.json (override with CookieFile / EBAY_COOKIE_FILE).
+// Enabled, LookbackDays, and MaxOrders apply to `itemize sync`, like the other
+// providers; RateLimit is the pause between order-detail requests.
+type EbayConfig struct {
+	Enabled      *bool  `yaml:"enabled"`
+	RateLimit    string `yaml:"rate_limit"`
+	LookbackDays int    `yaml:"lookback_days"`
+	MaxOrders    int    `yaml:"max_orders"`
+	CookieFile   string `yaml:"cookie_file"`     // Optional cookie file path override
+	Owner        string `yaml:"owner,omitempty"` // Optional Monarch owner for eBay orders
+}
+
+// IsEnabled reports whether eBay is enabled, defaulting to true when omitted.
+func (c EbayConfig) IsEnabled() bool {
+	if c.Enabled == nil {
+		return true
+	}
+	return *c.Enabled
+}
+
+// RateLimitDuration parses RateLimit. Empty returns 0, meaning the provider
+// default.
+func (c EbayConfig) RateLimitDuration() (time.Duration, error) {
+	return parseRateLimit("ebay", c.RateLimit)
+}
+
+func parseRateLimit(provider, value string) (time.Duration, error) {
+	raw := strings.TrimSpace(value)
 	if raw == "" {
 		return 0, nil
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil || d < 0 {
-		return 0, fmt.Errorf("invalid providers.homedepot.rate_limit %q: use a duration such as 1s or 500ms", raw)
+		return 0, fmt.Errorf("invalid providers.%s.rate_limit %q: use a duration such as 1s or 500ms", provider, raw)
 	}
 	return d, nil
 }
@@ -464,6 +496,12 @@ func LoadFromEnv() *Config {
 				MaxOrders:    getEnvInt("HOMEDEPOT_MAX_ORDERS", 0),
 				CookieFile:   getEnv("HOMEDEPOT_COOKIE_FILE", ""),
 			},
+			Ebay: EbayConfig{
+				Enabled:      boolPtr(true),
+				LookbackDays: getEnvInt("EBAY_LOOKBACK_DAYS", 14),
+				MaxOrders:    getEnvInt("EBAY_MAX_ORDERS", 0),
+				CookieFile:   getEnv("EBAY_COOKIE_FILE", ""),
+			},
 		},
 		Observability: ObservabilityConfig{
 			Logging: LoggingConfig{
@@ -488,7 +526,8 @@ func LoadOrEnv() *Config {
 // CATEGORIZER_PROVIDER, CATEGORIZER_REVIEW_THRESHOLD, CATEGORIZER_EXPLICIT_REVIEW,
 // MONARCH_SYNC_TAG, MONARCH_SYNC_TAG_COLOR, MONARCH_REVIEW_LOW_CONFIDENCE, and
 // MONARCH_INCLUDE_ORDER_LINKS environment variables override config.yaml values.
-// HOMEDEPOT_COOKIE_FILE applies only when config.yaml sets no Home Depot cookie_file.
+// HOMEDEPOT_COOKIE_FILE and EBAY_COOKIE_FILE apply only when config.yaml sets no
+// cookie_file for that provider.
 // If path exists on disk but fails to parse, LoadWarning is recorded on the
 // returned Config instead of silently hiding the broken file.
 func LoadOrEnv_WithPath(path string) *Config {
@@ -556,6 +595,9 @@ func LoadOrEnv_WithPath(path string) *Config {
 		}
 		if cfg.Providers.HomeDepot.CookieFile == "" {
 			cfg.Providers.HomeDepot.CookieFile = strings.TrimSpace(os.Getenv("HOMEDEPOT_COOKIE_FILE"))
+		}
+		if cfg.Providers.Ebay.CookieFile == "" {
+			cfg.Providers.Ebay.CookieFile = strings.TrimSpace(os.Getenv("EBAY_COOKIE_FILE"))
 		}
 		mergeDefaultOwnersOverlay(cfg)
 		return cfg
@@ -748,6 +790,8 @@ func (c *Config) ResolveOwner(provider, account string) string {
 		return strings.TrimSpace(c.Providers.Costco.Owner)
 	case "homedepot":
 		return strings.TrimSpace(c.Providers.HomeDepot.Owner)
+	case "ebay":
+		return strings.TrimSpace(c.Providers.Ebay.Owner)
 	default:
 		return ""
 	}
@@ -776,6 +820,9 @@ func (c *Config) ConfiguredOwners() []OwnerConfigEntry {
 	entries = appendSortedAccountOwners(entries, "target", c.Providers.Target.AccountOwners)
 	if owner := strings.TrimSpace(c.Providers.HomeDepot.Owner); owner != "" {
 		entries = append(entries, OwnerConfigEntry{Provider: "homedepot", Owner: owner})
+	}
+	if owner := strings.TrimSpace(c.Providers.Ebay.Owner); owner != "" {
+		entries = append(entries, OwnerConfigEntry{Provider: "ebay", Owner: owner})
 	}
 	return entries
 }

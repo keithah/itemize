@@ -133,7 +133,7 @@ func ParseStatusFlags(args []string, errOut io.Writer) (StatusFlags, error) {
 		errOut = io.Discard
 	}
 	fs.SetOutput(errOut)
-	fs.StringVar(&flags.Provider, "provider", "", "Filter by provider (e.g. walmart, costco, amazon, target, homedepot)")
+	fs.StringVar(&flags.Provider, "provider", "", "Filter by provider (e.g. walmart, costco, amazon, target, homedepot, ebay)")
 	fs.IntVar(&flags.Days, "days", defaultStatusDays, "Lookback window in days for orders (0 = all time)")
 	fs.BoolVar(&flags.JSON, "json", false, "Emit structured JSON output on stdout")
 
@@ -175,7 +175,7 @@ func ParseHistoryFlags(args []string, errOut io.Writer) (HistoryFlags, error) {
 		errOut = io.Discard
 	}
 	fs.SetOutput(errOut)
-	fs.StringVar(&flags.Provider, "provider", "", "Filter by provider (e.g. walmart, costco, amazon, target, homedepot)")
+	fs.StringVar(&flags.Provider, "provider", "", "Filter by provider (e.g. walmart, costco, amazon, target, homedepot, ebay)")
 	fs.StringVar(&flags.Status, "status", "", "Filter by status (e.g. success, pending, provisional, failed, skipped)")
 	fs.IntVar(&flags.Days, "days", 0, "Lookback window in days (0 = all time)")
 	fs.IntVar(&flags.Limit, "limit", defaultHistoryLimit, "Maximum number of orders to display (1-500)")
