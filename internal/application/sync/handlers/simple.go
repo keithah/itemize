@@ -62,7 +62,7 @@ func (h *SimpleHandler) ProcessOrder(
 	result := &ProcessResult{}
 
 	// Step 1: Match transaction using order total
-	matchResult, err := h.matcher.FindMatch(order, monarchTxns, usedTxnIDs)
+	monarchTxns, matchResult, err := h.matchOrder(order, monarchTxns, usedTxnIDs)
 	if err != nil {
 		return nil, fmt.Errorf("matching error: %w", err)
 	}
@@ -102,6 +102,29 @@ func (h *SimpleHandler) ProcessOrder(
 		"date_diff_days", matchResult.DateDiff,
 	)
 	return h.applyMatch(ctx, order, transaction, usedTxnIDs, catCategories, monarchCategories, dryRun, result)
+}
+
+// matchOrder finds the order's charge by amount and date. A numbered order
+// takes the charge with its own number first, and never sees charges with
+// another order's number, even when that order was not fetched in this run.
+// It returns the transactions that the order may match.
+func (h *SimpleHandler) matchOrder(
+	order providers.Order,
+	monarchTxns []*monarch.Transaction,
+	usedTxnIDs map[string]bool,
+) ([]*monarch.Transaction, *matcher.MatchResult, error) {
+	numbered, ok := order.(providers.NumberedOrder)
+	if !ok {
+		match, err := h.matcher.FindMatch(order, monarchTxns, usedTxnIDs)
+		return monarchTxns, match, err
+	}
+	own := matcher.FindByOrderNumber(order.GetID(), monarchTxns, usedTxnIDs)
+	if match, err := h.matcher.FindMatch(order, own, usedTxnIDs); err != nil || match != nil {
+		return monarchTxns, match, err
+	}
+	eligible := matcher.WithoutOtherOrderNumbers(order.GetID(), numbered.OrderNumberPattern(), monarchTxns)
+	match, err := h.matcher.FindMatch(order, eligible, usedTxnIDs)
+	return eligible, match, err
 }
 
 // Skip reasons of foreign orders. The amount paid follows them.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"time"
 
@@ -156,6 +157,13 @@ func (o *Order) GetItems() []providers.OrderItem {
 	}
 	return out
 }
+
+// orderNumbers matches eBay order numbers such as 12-34567-89012, which eBay
+// puts in bank descriptions, with or without hyphens.
+var orderNumbers = regexp.MustCompile(`\d{2}-?\d{5}-?\d{5}`)
+
+// OrderNumberPattern implements providers.NumberedOrder.
+func (o *Order) OrderNumberPattern() *regexp.Regexp { return orderNumbers }
 
 // GetProviderName returns the provider key, matching Provider.Name() and
 // categorizer rule `provider:` values.

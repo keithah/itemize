@@ -289,3 +289,14 @@ func TestForeignOrder(t *testing.T) {
 	_, ok = providers.AsForeignOrder(&Order{detail: discountedOrder()})
 	assert.False(t, ok)
 }
+
+func TestOrderNumberPattern(t *testing.T) {
+	var numbered providers.NumberedOrder = &Order{detail: discountedOrder()}
+	pattern := numbered.OrderNumberPattern()
+	for _, s := range []string{"eBay O*12-34567-89012", "EBAY O*123456789012 SAN JOSE"} {
+		assert.True(t, pattern.MatchString(s), s)
+	}
+	for _, s := range []string{"EBAY INC", "eBay O*12-34567-8901", "EBAY 12345-67890"} {
+		assert.False(t, pattern.MatchString(s), s)
+	}
+}

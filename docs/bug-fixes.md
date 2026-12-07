@@ -12,6 +12,29 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-07: A US-dollar eBay order could take a foreign eBay order's charge
+
+**Description:**
+US-dollar eBay orders were matched by amount and date only. A foreign order claims its charge by the order number in the bank description, but only when it is processed earlier in the same run. With `-order-id`, with `-max`, or when the foreign order was just outside the eBay lookback window while its charge was inside the wider Monarch window, a US-dollar order for the same amount could take that charge. Its items were split onto the wrong charge, and the foreign order stayed unmatched. The same gap let two same-amount US-dollar orders a few days apart swap charges, and let a charge released by a review skip go to another order.
+
+**Test Case:**
+- `TestSimpleHandler_NumberedOrder_KeepsToItsOwnCharge`, `TestSimpleHandler_UnnumberedOrder_IgnoresNumbersInDescriptions` (`internal/application/sync/handlers/simple_test.go`)
+- `TestWithoutOtherOrderNumbers` (`internal/domain/matcher/reference_test.go`)
+- `TestOrderNumberPattern` (`internal/adapters/providers/ebay/order_test.go`)
+
+**Root Cause:**
+`SimpleHandler.ProcessOrder` called `FindMatch` on every transaction and ignored the order numbers that eBay puts in bank descriptions.
+
+**Fix Applied:**
+Orders that implement the new `providers.NumberedOrder` (eBay) first look for a charge with their own number, then match by amount and date among charges that hold no other order's number (`matcher.WithoutOtherOrderNumbers`). Other providers are unchanged.
+
+**Verification:**
+- The handler test failed with `other` matched instead of `own`/`plain`, and with another order's charge taken. It passes with the fix. `go test ./... -race` passes.
+
+**Commit:** see git history
+
+---
+
 ### 2026-12-07: `sync -json` sign-in hints used Amazon's cookie file for every provider
 
 **Description:**

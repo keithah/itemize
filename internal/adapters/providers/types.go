@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -50,6 +51,16 @@ type ForeignOrder interface {
 	// WithCharge returns the order with its amounts converted so that the total
 	// is charge, the positive amount that the bank charged.
 	WithCharge(charge float64) Order
+}
+
+// NumberedOrder is an optional interface of orders whose number the bank puts
+// in the charge's description, as eBay does. Such an order takes the charge
+// with its own number first, and never a charge with another order's number.
+type NumberedOrder interface {
+	Order
+	// OrderNumberPattern matches any order number of the provider, with or
+	// without hyphens.
+	OrderNumberPattern() *regexp.Regexp
 }
 
 // AsForeignOrder returns order as a ForeignOrder if it needs conversion.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"regexp"
 	"testing"
 	"time"
 
@@ -725,4 +726,62 @@ func TestSimpleHandler_OrderLinkCompatibility(t *testing.T) {
 		assert.False(t, monarchClient.updateCalled)
 		assert.False(t, monarchClient.updateSplitsCaled)
 	})
+}
+
+// numberedTestOrder is an order whose number the bank puts in the charge's
+// description, as eBay does.
+type numberedTestOrder struct{ simpleTestOrder }
+
+func (o *numberedTestOrder) OrderNumberPattern() *regexp.Regexp {
+	return regexp.MustCompile(`\d{2}-?\d{5}-?\d{5}`)
+}
+
+func TestSimpleHandler_NumberedOrder_KeepsToItsOwnCharge(t *testing.T) {
+	day := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
+	order := &numberedTestOrder{simpleTestOrder{
+		id: "00-00000-00001", date: day, total: 50, subtotal: 50, providerName: "ebay",
+		items: []providers.OrderItem{&simpleTestItem{name: "Lamp", price: 50, quantity: 1}},
+	}}
+	// Another order's charge for the same amount, on the order's own date.
+	other := &monarch.Transaction{ID: "other", Amount: -50, PlaidName: "eBay O*00-00000-00002", Date: simpleToMonarchDate(day)}
+	own := &monarch.Transaction{ID: "own", Amount: -50, PlaidName: "eBay O*00-00000-00001", Date: simpleToMonarchDate(day.AddDate(0, 0, 3))}
+	plain := &monarch.Transaction{ID: "plain", Amount: -50, PlaidName: "EBAY INC", Date: simpleToMonarchDate(day.AddDate(0, 0, 2))}
+
+	tests := []struct {
+		name    string
+		txns    []*monarch.Transaction
+		matched string // "" means skipped
+	}{
+		{"own number wins over a closer date", []*monarch.Transaction{other, own, plain}, "own"},
+		{"a charge without a number still matches", []*monarch.Transaction{other, plain}, "plain"},
+		{"another order's charge never matches", []*monarch.Transaction{other}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := createTestSimpleHandler(t, &simpleTestSplitter{categoryID: "home", notes: "Home: Lamp"}, &simpleTestMonarch{})
+			used := map[string]bool{}
+			result, err := handler.ProcessOrder(context.Background(), order, tt.txns, used, nil, nil, true)
+			require.NoError(t, err)
+			if tt.matched == "" {
+				assert.True(t, result.Skipped)
+				assert.False(t, used["other"])
+				return
+			}
+			require.True(t, result.Processed)
+			assert.Equal(t, tt.matched, result.Transaction.ID)
+			assert.Equal(t, map[string]bool{tt.matched: true}, used)
+		})
+	}
+}
+
+// Orders of other providers still match by amount and date alone.
+func TestSimpleHandler_UnnumberedOrder_IgnoresNumbersInDescriptions(t *testing.T) {
+	day := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
+	order := &simpleTestOrder{id: "ORDER-1", date: day, total: 50, providerName: "Costco",
+		items: []providers.OrderItem{&simpleTestItem{name: "Milk", price: 50, quantity: 1}}}
+	txns := []*monarch.Transaction{{ID: "t", Amount: -50, PlaidName: "COSTCO 12-34567-89012", Date: simpleToMonarchDate(day)}}
+	handler := createTestSimpleHandler(t, &simpleTestSplitter{categoryID: "groc", notes: "Groceries: Milk"}, &simpleTestMonarch{})
+	result, err := handler.ProcessOrder(context.Background(), order, txns, map[string]bool{}, nil, nil, true)
+	require.NoError(t, err)
+	assert.True(t, result.Processed)
 }

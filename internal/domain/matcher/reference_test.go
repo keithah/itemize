@@ -1,6 +1,7 @@
 package matcher
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/eshaffer321/monarch-go/v2/pkg/monarch"
@@ -38,4 +39,24 @@ func TestFindByOrderNumber(t *testing.T) {
 		})
 	}
 	assert.Empty(t, FindByOrderNumber("", []*monarch.Transaction{{Amount: -5, PlaidName: "eBay"}}, nil))
+}
+
+func TestWithoutOtherOrderNumbers(t *testing.T) {
+	const id = "00-00000-00001"
+	pattern := regexp.MustCompile(`\d{2}-?\d{5}-?\d{5}`)
+	txns := []*monarch.Transaction{
+		{ID: "own", PlaidName: "eBay O*00-00000-00001"},
+		{ID: "own-no-hyphens", PlaidName: "EBAY O*000000000001"},
+		{ID: "no-number", PlaidName: "EBAY INC"},
+		{ID: "other", PlaidName: "eBay O*00-00000-00002"},
+		{ID: "other-no-hyphens", PlaidName: "EBAY O*000000000002"},
+		{ID: "other-in-merchant", Merchant: &monarch.Merchant{Name: "eBay O*00-00000-00003"}},
+		{ID: "longer-digits", PlaidName: "EBAY 1234567890123456"},
+	}
+	var kept []string
+	for _, tx := range WithoutOtherOrderNumbers(id, pattern, txns) {
+		kept = append(kept, tx.ID)
+	}
+	assert.Equal(t, []string{"own", "own-no-hyphens", "no-number", "longer-digits"}, kept)
+	assert.Len(t, WithoutOtherOrderNumbers(id, nil, txns), len(txns), "no pattern keeps everything")
 }
