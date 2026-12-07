@@ -13,8 +13,9 @@ import (
 	"syscall"
 
 	ebaygo "github.com/keithah/ebay-go"
+	"github.com/keithah/ebay-go/signin"
 
-	"github.com/eshaffer321/itemize/internal/adapters/providers/ebay/signin"
+	"github.com/eshaffer321/itemize/internal/adapters/providers/ebay"
 	"github.com/eshaffer321/itemize/internal/infrastructure/config"
 )
 
@@ -50,13 +51,16 @@ func runEbaySetup(ctx context.Context, cfg *config.Config, opts EbaySetupOptions
 	if rest, ok := strings.CutPrefix(browser, "~/"); ok {
 		browser = filepath.Join(home, rest)
 	}
+	if _, err := fmt.Fprintln(opts.Out, "Starting eBay sign-in. Press Ctrl-C to cancel."); err != nil {
+		return fmt.Errorf("write instructions: %w", err)
+	}
 	if err := signIn(ctx, signin.Options{
 		BrowserPath: browser,
 		ProfileDir:  filepath.Join(home, ".itemize", "ebay", "browser-profile"),
 		CookieFile:  cookieFile,
 		Out:         opts.Out,
 	}); err != nil {
-		return err
+		return explainSignInError(err)
 	}
 
 	next := "itemize ebay -dry-run -days 14"
@@ -64,6 +68,27 @@ func runEbaySetup(ctx context.Context, cfg *config.Config, opts EbaySetupOptions
 		next += fmt.Sprintf(" -cookie-file %q", opts.CookieFile)
 	}
 	_, err = fmt.Fprintf(opts.Out, "\nSigned in. eBay cookies saved to %s\nKeep this file private. Test safely with:\n  %s\n", cookieFile, next)
+	return err
+}
+
+// explainSignInError adds what to do about err in itemize. eBay's refusals get
+// the same text as in a sync.
+func explainSignInError(err error) error {
+	switch {
+	case errors.Is(err, signin.ErrNoBrowser):
+		return fmt.Errorf("%w; install one, or name its program with -browser <path>", err)
+	case errors.Is(err, signin.ErrUnsupportedPlatform):
+		return fmt.Errorf("%w; create the cookie file by hand as described in docs/ebay-specifics.md", err)
+	}
+	var ebayErr *ebay.Error
+	if errors.As(ebay.SanitizeError(err), &ebayErr) {
+		switch ebayErr.Kind {
+		case ebay.ErrorKindCaptcha, ebay.ErrorKindDailyLimit, ebay.ErrorKindRateLimited, ebay.ErrorKindUnexpected, ebay.ErrorKindAPI:
+			return ebayErr
+		}
+	}
+	// SanitizeError would call any other failure, such as a closed window, a
+	// network error.
 	return err
 }
 

@@ -1,6 +1,6 @@
 # eBay provider
 
-Syncs purchases from ebay.com into Monarch, splitting each transaction by category. It uses [`github.com/keithah/ebay-go`](https://github.com/keithah/ebay-go), which reads your purchase history and order pages with cookies from a signed-in browser. It covers purchases only, not sales.
+Syncs purchases from ebay.com into Monarch, splitting each transaction by category. It uses [`github.com/keithah/ebay-go`](https://github.com/keithah/ebay-go), which signs in through a browser and reads your purchase history and order pages with its cookies. It covers purchases only, not sales.
 
 **Unofficial, and at your own risk.** The provider reads the same pages your browser does, so a change to them can break it. It does not use eBay's official buyer Order API, which requires a developer account and keys and does not return the listing title of every purchased item. eBay's `robots.txt` prohibits automated access without permission. eBay could challenge your account with a bot check or restrict it.
 
@@ -12,7 +12,7 @@ itemize ebay setup
 
 This works on macOS and Linux with Google Chrome, Microsoft Edge, or Chromium installed. For Windows, see [Create the cookie file by hand](#create-the-cookie-file-by-hand).
 
-1. itemize opens a browser window on your eBay purchases page. The window uses its own profile in `~/.itemize/ebay/browser-profile`, not your normal browser profile. For a browser from a Linux Snap, such as Ubuntu's Chromium, the profile is in `~/snap/<name>/common/itemize-ebay-profile`, because a Snap cannot open hidden folders in your home directory.
+1. itemize opens a browser window on your eBay purchases page. The window uses its own profile in `~/.itemize/ebay/browser-profile`, not your normal browser profile. For a browser from a Linux Snap, such as Ubuntu's Chromium, the profile is in `~/snap/<name>/common/ebay-go-profile`, because a Snap cannot open hidden folders in your home directory.
 2. Sign in there, and tick "Stay signed in" if eBay offers it. If eBay shows a CAPTCHA, complete it. You sign in on eBay's own page, and itemize never sees your password.
 3. When your purchases load, itemize copies the window's eBay cookies, checks them with one request to eBay, saves them to `~/.ebay-api/cookies.json`, and closes the window.
 

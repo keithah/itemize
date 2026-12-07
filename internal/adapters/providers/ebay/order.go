@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"math"
-	"net/url"
 	"slices"
 	"time"
 
@@ -171,7 +170,7 @@ func (o *Order) GetOrderReference() string {
 	if o == nil || o.detail.ID == "" {
 		return ""
 	}
-	ref := "Order #" + o.detail.ID + " https://order.ebay.com/ord/show?orderId=" + url.QueryEscape(o.detail.ID)
+	ref := "Order #" + o.detail.ID + " " + ebaygo.OrderURL(o.detail.ID)
 	if o.isForeign() {
 		ref += " (paid " + o.paid() + ")"
 	}

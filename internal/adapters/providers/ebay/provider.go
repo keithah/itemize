@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	ebaygo "github.com/keithah/ebay-go"
@@ -38,13 +36,7 @@ const (
 	maxUnreadableInRow = 3
 )
 
-var (
-	errNoClient = errors.New("ebay client not initialized")
-
-	// orderIDPattern is the form that ebay-go accepts. Checking it here keeps a
-	// malformed ID from looking like a failed request.
-	orderIDPattern = regexp.MustCompile(`^\d+(?:-\d+)+$`)
-)
+var errNoClient = errors.New("ebay client not initialized")
 
 // Provider is the eBay OrderProvider.
 type Provider struct {
@@ -148,7 +140,7 @@ func (p *Provider) FetchOrders(ctx context.Context, opts providers.FetchOptions)
 		seen[summary.ID] = true
 		// A list total of zero does not show that nothing was charged, so only
 		// the status can rule an order out before its details are known.
-		if isCanceledStatus(summary.Status) {
+		if summary.Canceled() {
 			p.logger.Debug("skipping canceled ebay order", slog.String("order_id", summary.ID))
 			continue
 		}
@@ -175,7 +167,7 @@ func (p *Provider) FetchOrders(ctx context.Context, opts providers.FetchOptions)
 			} else {
 				unreadableInRow = 0
 			}
-		case errors.As(err, &ebayErr) && ebayErr.isolated():
+		case errors.As(err, &ebayErr) && ebayErr.orderOnly:
 			p.logger.Warn("failed to fetch ebay order details, skipping",
 				slog.String("order_id", summary.ID), slog.String("error", err.Error()))
 			switch ebayErr.Kind {
@@ -254,7 +246,8 @@ func (e *skipError) Error() string { return e.reason }
 // loadOrder fetches one order and checks that it can be synced. The error is
 // either a *skipError or a sanitized *Error.
 func (p *Provider) loadOrder(ctx context.Context, orderID string) (*Order, error) {
-	if !orderIDPattern.MatchString(orderID) {
+	// Checked here so that a malformed ID does not look like a failed request.
+	if !ebaygo.ValidOrderID(orderID) {
 		return nil, &skipError{reason: "not an ebay order number (expected a form like 12-34567-89012)", level: slog.LevelWarn, unreadable: true}
 	}
 	detail, err := p.getOrderWithRetry(ctx, orderID)
@@ -319,17 +312,6 @@ func (p *Provider) getOrderWithRetry(ctx context.Context, orderID string) (ebayg
 func inRange(date, start, end time.Time) bool {
 	day := date.Format(time.DateOnly)
 	return day >= start.Format(time.DateOnly) && day <= end.Format(time.DateOnly)
-}
-
-// isCanceledStatus matches only statuses of a whole canceled order. Others,
-// such as "Cancellation requested", may belong to a charged order.
-func isCanceledStatus(status string) bool {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "canceled", "cancelled", "order canceled", "order cancelled":
-		return true
-	default:
-		return false
-	}
 }
 
 // SupportsDeliveryTips is false because eBay orders have no tips.

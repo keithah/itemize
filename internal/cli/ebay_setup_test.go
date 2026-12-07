@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	ebaygo "github.com/keithah/ebay-go"
+	"github.com/keithah/ebay-go/signin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/eshaffer321/itemize/internal/adapters/providers/ebay/signin"
 	"github.com/eshaffer321/itemize/internal/application/targets"
 	"github.com/eshaffer321/itemize/internal/infrastructure/config"
 )
@@ -103,7 +106,29 @@ func TestRunEbaySetup_FailurePrintsNoSuccess(t *testing.T) {
 	err := runEbaySetup(t.Context(), &config.Config{}, EbaySetupOptions{Out: &out},
 		func(context.Context, signin.Options) error { return errors.New("no") })
 	require.Error(t, err)
-	assert.Empty(t, out.String())
+	assert.NotContains(t, out.String(), "Signed in")
+}
+
+func TestRunEbaySetup_ErrorHints(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{signin.ErrNoBrowser, "-browser <path>"},
+		{signin.ErrUnsupportedPlatform, "docs/ebay-specifics.md"},
+		{signin.ErrWindowClosed, signin.ErrWindowClosed.Error()},
+		{ebaygo.ErrCaptcha, "then run `itemize ebay setup`"},
+		{ebaygo.ErrDailyLimit, "ebay daily page limit reached"},
+		{ebaygo.ErrRateLimited, "ebay rate-limited the request"},
+		{ebaygo.ErrUnexpectedResponse, "ebay returned data that itemize cannot read"},
+		{&ebaygo.APIError{StatusCode: 503}, "ebay returned status 503"},
+		{&os.PathError{Op: "mkdir", Path: "/x", Err: os.ErrPermission}, "mkdir /x"},
+	} {
+		err := runEbaySetup(t.Context(), &config.Config{}, EbaySetupOptions{Out: io.Discard},
+			func(context.Context, signin.Options) error { return fmt.Errorf("check: %w", tc.cause) })
+		assert.ErrorContains(t, err, tc.want)
+	}
 }
 
 // Setup saves to the expanded path, so a sync must read from it as well.

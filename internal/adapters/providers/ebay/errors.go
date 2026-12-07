@@ -40,6 +40,8 @@ type Error struct {
 	StatusCode int
 	msg        string
 	ctxErr     error
+	// orderOnly means that the failure concerns one order, not the ones after it.
+	orderOnly bool
 }
 
 func (e *Error) Error() string { return e.msg }
@@ -47,38 +49,26 @@ func (e *Error) Error() string { return e.msg }
 // Unwrap exposes context.Canceled / context.DeadlineExceeded only.
 func (e *Error) Unwrap() error { return e.ctxErr }
 
-// isolated reports whether a failed order-detail request concerns only that
-// order. Every other failure would also affect the orders after it.
-func (e *Error) isolated() bool {
-	switch e.Kind {
-	case ErrorKindNotFound, ErrorKindUnsupported, ErrorKindUnexpected:
-		return true
-	case ErrorKindAPI:
-		// A 403 or an unknown redirect means that eBay blocks the session, not
-		// the order.
-		return e.StatusCode >= 400 && e.StatusCode < 500 && e.StatusCode != http.StatusForbidden
-	default:
-		return false
-	}
-}
-
 // SanitizeError converts any error from ebay-go into an *Error. It returns nil
 // for nil and passes an existing *Error through unchanged.
 func SanitizeError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return sanitize(err)
+	var already *Error
+	if errors.As(err, &already) {
+		return already
+	}
+	sanitized := sanitize(err)
+	sanitized.orderOnly = ebaygo.IsOrderError(err)
+	return sanitized
 }
 
 func sanitize(err error) *Error {
-	var already *Error
 	var apiErr *ebaygo.APIError
 	var pathErr *fs.PathError
 
 	switch {
-	case errors.As(err, &already):
-		return already
 	case errors.Is(err, context.Canceled):
 		return &Error{Kind: ErrorKindCanceled, msg: "ebay request canceled", ctxErr: context.Canceled}
 	case errors.Is(err, context.DeadlineExceeded):
