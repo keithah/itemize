@@ -12,6 +12,28 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-07: Merchants such as "Dothebay More" were taken for eBay
+
+**Description:**
+A Monarch transaction belonged to a provider when its merchant name contained the provider's name. "Dothebay More" contains "ebay", so its charges were candidates for eBay orders of the same amount. A live scan of one account found 5 such charges.
+
+**Test Case:**
+- `TestIsProviderMerchant` (`internal/application/sync/fetch_test.go`)
+- `TestMatchesMerchant` (`internal/adapters/providers/ebay/provider_test.go`)
+
+**Root Cause:**
+`fetchMonarchTransactions` used `strings.Contains` on the lowercased merchant name for every provider.
+
+**Fix Applied:**
+Providers can implement the new `providers.MerchantMatcher`. eBay matches "eBay" as a whole word. Other providers keep the substring match.
+
+**Verification:**
+- The tests failed to build before the change and pass after it. `go test ./... -race` passes.
+
+**Commit:** see git history
+
+---
+
 ### 2026-12-07: A US-dollar eBay order could take a foreign eBay order's charge
 
 **Description:**

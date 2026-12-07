@@ -497,3 +497,13 @@ func TestSleepContext(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, sleepContext(ctx, time.Hour), context.Canceled)
 }
+
+func TestMatchesMerchant(t *testing.T) {
+	var p providers.MerchantMatcher = NewProvider(nil, nil, 0)
+	for name, want := range map[string]bool{
+		"eBay": true, "EBAY": true, "Offer:eBay": true, "eBay O*12-34567-89012": true, "eBay Commerce Inc.": true,
+		"Dothebay More": false, "": false,
+	} {
+		assert.Equal(t, want, p.MatchesMerchant(name), name)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"time"
 
@@ -84,6 +85,13 @@ func (p *Provider) Name() string { return providerName }
 // DisplayName is the human-readable identifier. The sync orchestrator also
 // matches it, ignoring case, against Monarch merchant names.
 func (p *Provider) DisplayName() string { return "eBay" }
+
+// merchantWord matches "eBay" as a whole word, so that merchants such as
+// "Dothebay More" are not taken for eBay.
+var merchantWord = regexp.MustCompile(`(?i)\bebay\b`)
+
+// MatchesMerchant implements providers.MerchantMatcher.
+func (p *Provider) MatchesMerchant(name string) bool { return merchantWord.MatchString(name) }
 
 // FetchOrders returns the orders placed from StartDate through EndDate with
 // their details, which the purchase list does not have.

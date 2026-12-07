@@ -53,6 +53,13 @@ type ForeignOrder interface {
 	WithCharge(charge float64) Order
 }
 
+// MerchantMatcher is an optional interface of providers that decide which
+// Monarch merchant names are theirs. Without it, a merchant is the provider's
+// when its name contains DisplayName, ignoring case.
+type MerchantMatcher interface {
+	MatchesMerchant(name string) bool
+}
+
 // NumberedOrder is an optional interface of orders whose number the bank puts
 // in the charge's description, as eBay does. Such an order takes the charge
 // with its own number first, and never a charge with another order's number.

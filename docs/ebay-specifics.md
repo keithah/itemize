@@ -85,11 +85,11 @@ Or env vars: `EBAY_COOKIE_FILE` (used when `cookie_file` is empty), and, when th
 
 1. itemize lists the purchases in the lookback window, then loads one order page for each. Only the order page has the tax, shipping, discounts, and the amount charged.
 2. A discount is spread over the items in proportion to their prices. If an order is split, its shipping cost goes to the largest category. If a discount pays for the items, the shipping and tax that you still paid are divided between them instead. A free item in a paid order counts as one cent, so that no category gets a split of zero.
-3. The order is matched by amount and date to a Monarch transaction whose merchant name contains "eBay", ignoring case. If your bank's name for the merchant does not, rename it in Monarch. When the bank description has an order number, such as `eBay O*12-34567-89012`, a charge with the order's own number is taken first, and a charge with another order's number is never taken.
+3. The order is matched by amount and date to a Monarch transaction whose merchant name has "eBay" as a whole word, ignoring case, so "Offer:eBay" counts and "Dothebay More" does not. If your bank's name for the merchant does not, rename it in Monarch. When the bank description has an order number, such as `eBay O*12-34567-89012`, a charge with the order's own number is taken first, and a charge with another order's number is never taken.
 
 ## Orders in other currencies
 
-The amount that your bank charges for a foreign order depends on its exchange rate, so itemize does not match these orders by amount. It looks for the order number, which eBay puts in the bank description, as in `eBay O*12-34567-89012`. As for other orders, the merchant name in Monarch must contain "eBay".
+The amount that your bank charges for a foreign order depends on its exchange rate, so itemize does not match these orders by amount. It looks for the order number, which eBay puts in the bank description, as in `eBay O*12-34567-89012`. As for other orders, the merchant name in Monarch must have the word "eBay".
 
 - itemize converts the order at the rate that follows from the bank's charge. The splits add up to that charge, and the note shows the original amount, such as `(paid 103.92 CAD)`.
 - A charge that is still pending is left for a later sync, because the bank can still change its amount.
