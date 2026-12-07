@@ -28,7 +28,7 @@ Setup stops after 10 minutes, when you close the window, or when you press Ctrl-
 
 ### Create the cookie file by hand
 
-`itemize ebay setup` does not support Windows. There, sign in to ebay.com in a browser and save its cookies for `ebay.com` and its subdomains as a JSON array in `%USERPROFILE%\.ebay-api\cookies.json`:
+`itemize ebay setup` does not support Windows. There, sign in to ebay.com in a browser and save its cookies for `ebay.com` and its subdomains as a JSON array in the cookie file. That is `%USERPROFILE%\.ebay-api\cookies.json`, unless you chose a different cookie file with `-cookie-file`, `providers.ebay.cookie_file`, or `EBAY_COOKIE_FILE`; then save it at that path, so the next sync reads it:
 
 ```json
 [
@@ -49,7 +49,7 @@ Setup stops after 10 minutes, when you close the window, or when you press Ctrl-
 - `expires` is in Unix seconds. Use `0` for session cookies, and include those cookies, because eBay needs them.
 - Include `HttpOnly` cookies. Scripts in the page, such as `document.cookie`, cannot read them, but the browser's developer tools list them under **Application > Cookies**.
 
-Then run `itemize doctor -providers ebay` to check the file.
+Then run `itemize doctor -providers ebay` to check the file. `doctor` reads only `providers.ebay.cookie_file` and `EBAY_COOKIE_FILE`, so if you chose the path with `-cookie-file`, check it with `itemize ebay -dry-run -cookie-file <path>` instead.
 
 Until the cookie file exists, `itemize sync` and `itemize doctor` skip eBay as not configured.
 
